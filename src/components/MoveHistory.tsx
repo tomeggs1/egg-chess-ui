@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Collapse, IconButton, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { GamePanel } from "./GamePanel";
+import { GameToggle, type GameToggleOption } from "./GameToggle";
+import { Box, Collapse, IconButton, Stack, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import FirstPageRoundedIcon from "@mui/icons-material/FirstPageRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import LastPageRoundedIcon from "@mui/icons-material/LastPageRounded";
 import { moveText, type MoveRecord } from "../board/history";
-import { ACCENT_PRIMARY, SURFACE_BLACK, SURFACE_BORDER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+import { SURFACE_BLACK, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 
 export type Notation = "uci" | "san";
+
+// Module scope so the array identity is stable across renders. Both labels are
+// acronyms and stay upper-case — raiseInitials leaves an all-caps source word
+// whole, so these do not become "Uci" and "San".
+const NOTATION_OPTIONS: ReadonlyArray<GameToggleOption<Notation>> = [
+  { value: "uci", label: "UCI" },
+  { value: "san", label: "SAN" },
+];
 
 interface MoveHistoryProps {
   history: MoveRecord[];
@@ -78,14 +88,15 @@ export function MoveHistory({
   const navSx = { color: TEXT_SECONDARY, "&.Mui-disabled": { color: "rgba(255,235,190,0.15)" } };
 
   return (
-    <Box
+    <GamePanel
+      // The frame clears 17-19px; inset 2 stands in for the p:2 these used.
+      inset={2}
+      surface={SURFACE_BLACK}
       sx={{
-        p: 2,
-        borderRadius: "16px",
-        backgroundColor: SURFACE_BLACK,
-        border: `1px solid ${SURFACE_BORDER}`,
-        width: { xs: "100%", md: 220 },
         minWidth: "350px",
+        width: { xs: "100%", md: 220 },
+        // Square, to match the gilt corner scrolls.
+        borderRadius: 0,
       }}
     >
       <Stack
@@ -116,32 +127,13 @@ export function MoveHistory({
       <Collapse in={expanded}>
         {showNotationToggle && (
           <Stack direction="row" sx={{ justifyContent: "flex-end", mb: 1 }}>
-            <ToggleButtonGroup
-              value={notation}
-              exclusive
+            <GameToggle
               size="small"
-              onChange={(_e, value: Notation | null) => {
-                if (value) onNotationChange(value);
-              }}
-              sx={{
-                "& .MuiToggleButton-root": {
-                  color: TEXT_SECONDARY,
-                  textTransform: "none",
-                  px: 1.25,
-                  py: 0.25,
-                  fontSize: "0.72rem",
-                  borderColor: SURFACE_BORDER,
-                  "&.Mui-selected": {
-                    color: TEXT_PRIMARY,
-                    backgroundColor: ACCENT_PRIMARY,
-                    "&:hover": { backgroundColor: ACCENT_PRIMARY },
-                  },
-                },
-              }}
-            >
-              <ToggleButton value="uci">UCI</ToggleButton>
-              <ToggleButton value="san">SAN</ToggleButton>
-            </ToggleButtonGroup>
+              aria-label="Move notation"
+              options={NOTATION_OPTIONS}
+              value={notation}
+              onChange={onNotationChange}
+            />
           </Stack>
         )}
 
@@ -198,6 +190,6 @@ export function MoveHistory({
           </IconButton>
         </Stack>
       </Collapse>
-    </Box>
+    </GamePanel>
   );
 }

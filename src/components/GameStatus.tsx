@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { GamePanel } from "./GamePanel";
 import { Box, Collapse, Stack, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import type { PieceColor } from "../data/pieceThemes";
 import { uiPieceSrc } from "../data/pieceAssets";
 import type { Opening } from "../data/openings";
-import { COLOR_ERROR, SURFACE_BLACK, SURFACE_BORDER, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+import { COLOR_ERROR, SURFACE_BLACK, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 
 interface GameStatusProps {
   /** Whose turn it currently is. */
@@ -33,15 +34,17 @@ export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
           : null;
 
   return (
-    <Box
+    <GamePanel
+      // The frame clears 17-19px; inset 3 stands in for the p:2.5 these
+      // panels used.
+      inset={3}
+      surface={SURFACE_BLACK}
       sx={{
         flexShrink: 0,
         width: { xs: "100%", md: 220 },
-        p: 2.5,
-        borderRadius: "16px",
-        backgroundColor: SURFACE_BLACK,
-        border: `1px solid ${SURFACE_BORDER}`,
         minWidth: "350px",
+        // Square, to match the gilt corner scrolls.
+        borderRadius: 0,
       }}
     >
       <Stack
@@ -104,6 +107,6 @@ export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
           )}
         </Stack>
       </Collapse>
-    </Box>
+    </GamePanel>
   );
 }

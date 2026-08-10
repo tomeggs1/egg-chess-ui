@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Button as MuiButton, CircularProgress, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import {
   useAcceptChallenge,
   useCancelChallenge,
@@ -10,17 +10,38 @@ import {
 } from "../hooks/useChallenges";
 import type { ChallengeResponse } from "../api/challenges";
 import { useGameCatalog } from "../data/GameCatalogContext";
+import { GameButton } from "./GameButton";
 import { GameDialog } from "./GameDialog";
 import PlayEmblem from "../assets/images/play-large.webp";
-import { PlayerBadge } from "./PlayerBadge";
+import { FramedAvatar } from "./FramedAvatar";
+import { PlayerAvatar } from "./PlayerAvatar";
 import {
   ACCENT_PRIMARY,
-  COLOR_ERROR,
-  COLOR_SUCCESS,
-  SURFACE_BORDER,
+  TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from "../constants";
+
+/**
+ * The challenged/challenging player, shown as a centered hero: their full Title
+ * frame (this is a single-player "moment" with room), name, and rating. Falls
+ * back to the rimmed avatar until the Title resolves.
+ */
+function ChallengePlayer({ player }: { player: ChallengeResponse["challenger"] }) {
+  return (
+    <Stack sx={{ alignItems: "center", gap: 0.25 }}>
+      {player.title ? (
+        <FramedAvatar username={player.username} avatarKey={player.avatarKey} title={player.title} size={100} />
+      ) : (
+        <PlayerAvatar username={player.username} avatarKey={player.avatarKey} size={56} rim />
+      )}
+      <Typography sx={{ color: TEXT_PRIMARY, fontWeight: 700, fontSize: "1rem" }}>{player.username}</Typography>
+      <Typography variant="body2" sx={{ color: TEXT_MUTED }}>
+        {player.rating}
+      </Typography>
+    </Stack>
+  );
+}
 
 function gameName(id: string, definitions: Array<{ id: string; name: string }>): string {
   return definitions.find((g) => g.id === id)?.name ?? id;
@@ -76,46 +97,31 @@ function IncomingChallengeModal({ challenge }: { challenge: ChallengeResponse })
       sx={dialogPaperSx}
     >
       <Stack direction="column" sx={{ gap: 1.5, alignItems: "center", textAlign: "center" }}>
-        <PlayerBadge
-          username={challenge.challenger.username}
-          avatarKey={challenge.challenger.avatarKey}
-          rating={challenge.challenger.rating}
-          size={48}
-        />
+        <ChallengePlayer player={challenge.challenger} />
         <Typography variant="body2" sx={{ color: TEXT_SECONDARY }}>
           challenges you to <strong>{gameName(challenge.gameDefinitionId, definitions)}</strong> ·{" "}
           {timeControl(challenge.initialSeconds, challenge.incrementSeconds)} · {challenge.rated ? "Rated" : "Casual"}
         </Typography>
 
+        {/* One challenge, two answers, a countdown running — a single decision
+            point, so Accept takes the primary as the affirmative one.
+
+            NO minWidth here, unlike the other dialogs in this flow. Neither
+            label changes with state, and measured they are 97px and 99px, so
+            the pair is already even. A pin would be a number with nothing to do.
+
+            Decline is NOT danger. The red tint is reserved for destructive acts
+            like resigning; refusing an invitation destroys nothing, and with
+            only two answers on screen, colouring one of them red would lean on
+            the choice. The old styling hovered its border to COLOR_ERROR, which
+            was already more alarm than this needs. */}
         <Stack direction="row" sx={{ gap: 1.5, mt: 1 }}>
-          <MuiButton
-            variant="contained"
-            disableElevation
-            disabled={busy}
-            onClick={handleAccept}
-            sx={{
-              textTransform: "none",
-              fontWeight: 700,
-              backgroundColor: COLOR_SUCCESS,
-              "&:hover": { backgroundColor: COLOR_SUCCESS },
-            }}
-          >
+          <GameButton variant="primary" disabled={busy} onClick={handleAccept}>
             Accept
-          </MuiButton>
-          <MuiButton
-            variant="outlined"
-            disabled={busy}
-            onClick={() => decline.mutate(challenge.id)}
-            sx={{
-              textTransform: "none",
-              fontWeight: 600,
-              color: TEXT_SECONDARY,
-              borderColor: SURFACE_BORDER,
-              "&:hover": { borderColor: COLOR_ERROR, color: TEXT_PRIMARY },
-            }}
-          >
+          </GameButton>
+          <GameButton variant="secondary" disabled={busy} onClick={() => decline.mutate(challenge.id)}>
             Decline
-          </MuiButton>
+          </GameButton>
         </Stack>
       </Stack>
     </GameDialog>
@@ -145,31 +151,22 @@ function OutgoingChallengeModal({ challenge }: { challenge: ChallengeResponse })
       sx={dialogPaperSx}
     >
       <Stack direction="column" sx={{ gap: 1.5, alignItems: "center", textAlign: "center" }}>
-        <PlayerBadge
-          username={challenge.challengee.username}
-          avatarKey={challenge.challengee.avatarKey}
-          rating={challenge.challengee.rating}
-          size={48}
-        />
+        <ChallengePlayer player={challenge.challengee} />
         <Typography variant="body2" sx={{ color: TEXT_SECONDARY }}>
           <strong>{gameName(challenge.gameDefinitionId, definitions)}</strong> ·{" "}
           {timeControl(challenge.initialSeconds, challenge.incrementSeconds)} · {challenge.rated ? "Rated" : "Casual"}
         </Typography>
+        {/* Secondary, so this modal has no primary — correct. There is nothing
+            to do here but wait; withdrawing is the escape hatch, not the action
+            the dialog is asking for. Same shape as NoAuthPage. */}
         <Box sx={{ mt: 1 }}>
-          <MuiButton
-            variant="outlined"
+          <GameButton
+            variant="secondary"
             disabled={cancel.isPending}
             onClick={() => cancel.mutate(challenge.id)}
-            sx={{
-              textTransform: "none",
-              fontWeight: 600,
-              color: TEXT_SECONDARY,
-              borderColor: SURFACE_BORDER,
-              "&:hover": { borderColor: COLOR_ERROR, color: TEXT_PRIMARY },
-            }}
           >
             Cancel
-          </MuiButton>
+          </GameButton>
         </Box>
       </Stack>
     </GameDialog>

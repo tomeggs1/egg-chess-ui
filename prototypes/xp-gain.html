@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>XP gain — bar fill + level-up celebration</title>
+<style>
+  :root {
+    --gold: #c9a227;
+    --gold-bright: #e0bf6a;
+    --plaque-lift: #1d4a92;
+    --plaque-fill: #12336e;
+    --rim: 141 206 240;
+    --track: #0e0c0a;
+    --parch: #fad9a9;
+    --card-dark: #211c17;
+    --hole: 0.476;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background: #141414; color: #e8e2d6; }
+  header { padding: 20px 28px 6px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: #9a938a; font-size: 13px; max-width: 820px; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 14px 28px; position: sticky; top: 0; background: #141414;
+    border-bottom: 1px solid #2a2a2a; z-index: 5;
+  }
+  .controls span { color: #9a938a; font-size: 13px; margin-right: 2px; }
+  .controls .rowbreak { flex-basis: 100%; height: 0; }
+  button {
+    font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
+    border: 1px solid #3a3a3a; background: #201c18; color: #e8e2d6; cursor: pointer;
+  }
+  button.active { border-color: var(--gold); color: var(--gold-bright); background: #2a2418; }
+  button.play { border-color: var(--gold); color: #1a1206; background: var(--gold); font-weight: 700; }
+
+  .stage { display: grid; place-items: center; padding: 60px 28px; min-height: 340px; }
+  .stage.dark { background: var(--card-dark); }
+  .stage.parch { background: radial-gradient(120% 120% at 50% 35%, #fbe4bd 0%, var(--parch) 55%, #e9c896 100%); }
+
+  /* --- The reward widget: medallion + name/level + XP bar --- */
+  .reward {
+    position: relative; display: flex; align-items: center; gap: 18px;
+    width: 420px; max-width: 100%;
+  }
+  .medallion { position: relative; width: 84px; height: 84px; flex-shrink: 0; transition: transform 0.25s ease; }
+  .medallion .face {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: calc(84px * var(--hole)); height: calc(84px * var(--hole));
+    border-radius: 50%; object-fit: cover;
+  }
+  .medallion .ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .medallion.pulse { animation: pop 0.5s ease; }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+  .info { flex: 1; min-width: 0; position: relative; }
+  .titleline { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  /* Lighter, inline level-up (same Title) — a gold chip that pops beside the level. */
+  .lvlup-inline {
+    display: none; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+    color: #1a1206; background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+    padding: 2px 8px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+  }
+  .lvlup-inline.show { display: inline-block; animation: chipPop 0.5s cubic-bezier(0.2, 1.4, 0.5, 1); }
+  @keyframes chipPop { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.14); } 100% { transform: scale(1); opacity: 1; } }
+  .titleline .title { font-weight: 700; font-size: 16px; }
+  .titleline .lvl { font-size: 13px; }
+  .stage.dark .title { color: var(--gold); }
+  .stage.dark .lvl { color: #9a938a; }
+  .stage.parch .title { color: #6b4a1e; }
+  .stage.parch .lvl { color: #6b4a1e; }
+
+  .bar {
+    height: 12px; border-radius: 7px; background: var(--track); overflow: hidden;
+    border: 1px solid rgba(0,0,0,0.55); box-shadow: 0 1px 3px rgba(0,0,0,0.55);
+  }
+  .fill {
+    height: 100%; width: 0%; border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgb(var(--rim) / 0.4) 0%, rgb(var(--rim) / 0) 45%),
+      linear-gradient(180deg, var(--plaque-lift) 0%, var(--plaque-fill) 55%, var(--plaque-fill) 100%);
+    box-shadow: inset 0 1px 0 rgb(var(--rim) / 0.2);
+  }
+  .xpline { margin-top: 5px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  .stage.dark .xpline { color: #9a938a; }
+  .stage.parch .xpline { color: #6b4a1e; }
+
+  /* Floating "+X XP" that rises and fades on each award. */
+  .floater {
+    position: absolute; right: 0; top: -6px; font-weight: 800; font-size: 18px;
+    color: var(--gold-bright); text-shadow: 0 1px 2px rgba(0,0,0,0.6); opacity: 0; pointer-events: none;
+  }
+  .floater.go { animation: rise 2.2s ease-out; }
+  @keyframes rise {
+    0% { opacity: 0; transform: translateY(8px); }
+    12% { opacity: 1; }
+    60% { opacity: 1; transform: translateY(-16px); }
+    100% { opacity: 0; transform: translateY(-38px); }
+  }
+
+  /* --- Level-up celebration overlay --- */
+  .levelup {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: rgba(8, 6, 4, 0.55); opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 20;
+  }
+  .levelup.show { opacity: 1; pointer-events: auto; }
+  .lucard {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 40px 48px 28px; transform: scale(0.8); transition: transform 0.35s cubic-bezier(0.2, 1.3, 0.5, 1);
+  }
+  .levelup.show .lucard { transform: scale(1); }
+  .lucard::before {
+    content: ""; position: absolute; width: 320px; height: 320px; top: 10px; left: 50%;
+    transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(224,191,106,0.55), rgba(224,191,106,0) 70%);
+    z-index: 0;
+  }
+  .lu-medallion { position: relative; width: 170px; height: 170px; z-index: 1; }
+  .lu-medallion .face {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: calc(170px * var(--hole)); height: calc(170px * var(--hole)); border-radius: 50%; object-fit: cover;
+  }
+  .lu-medallion .ring { position: absolute; inset: 0; width: 100%; height: 100%;
+    filter: drop-shadow(0 0 10px rgba(224,191,106,0.6)); }
+  .lu-kicker { z-index: 1; margin-top: 10px; letter-spacing: 0.22em; font-size: 13px; font-weight: 800; color: var(--gold-bright); text-transform: uppercase; }
+  .lu-title { z-index: 1; font-size: 30px; font-weight: 800; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
+  .lu-level { z-index: 1; font-size: 14px; color: #d9cdb2; }
+  .lu-dismiss { z-index: 1; margin-top: 14px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>XP gain — bar fill + level-up</h1>
+    <p>The "+X XP" rises, the bar fills (wrapping and swapping the medallion frame if it crosses a level), and a
+       level-up celebration fires on a level crossing. Pick a surface and a scenario; use Replay to see it again.</p>
+  </header>
+
+  <div class="controls">
+    <span>Surface:</span>
+    <button data-bg="dark" class="active">Daily solved (dark)</button>
+    <button data-bg="parch">Game crest (parchment)</button>
+    <span class="rowbreak"></span>
+    <span>Scenario:</span>
+    <button data-scn="daily">Daily +50</button>
+    <button data-scn="clean">Clean daily +75</button>
+    <button data-scn="win">Game win +80</button>
+    <button data-scn="lvl-same">Level-up (same Title)</button>
+    <button data-scn="lvl-knight">Level-up → Knight</button>
+    <button data-scn="lvl-duke">Level-up → Duke</button>
+    <button data-scn="lvl-immortal">Level-up → Immortal</button>
+    <button data-scn="multi">Big +3000 (multi-level)</button>
+    <span class="rowbreak"></span>
+    <button class="play" id="replay">▶ Replay</button>
+  </div>
+
+  <div class="stage dark" id="stage">
+    <div class="reward">
+      <div class="medallion" id="medallion">
+        <img class="face" id="face" alt="" />
+        <img class="ring" id="ring" alt="" />
+      </div>
+      <div class="info">
+        <div class="titleline">
+          <span class="title" id="title">Knight</span>
+          <span class="lvl">Level <b id="level">12</b></span>
+          <span class="lvlup-inline" id="lvlup-inline">Level Up!</span>
+        </div>
+        <div class="bar"><div class="fill" id="fill"></div></div>
+        <div class="xpline"><span id="xpinto">0</span> / <span id="xpfor">0</span> XP</div>
+        <div class="floater" id="floater">+50 XP</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="levelup" id="levelup">
+    <div class="lucard">
+      <div class="lu-medallion">
+        <img class="face" id="lu-face" alt="" />
+        <img class="ring" id="lu-ring" alt="" />
+      </div>
+      <div class="lu-kicker" id="lu-kicker">Level Up</div>
+      <div class="lu-title" id="lu-hero">Knight</div>
+      <div class="lu-level" id="lu-sub">Level 10</div>
+      <button class="lu-dismiss" id="lu-dismiss">Continue</button>
+    </div>
+  </div>
+
+<script>
+  // --- XP curve (mirror of xp/levels.ts) ---
+  const BANDS = [[1,"Page"],[5,"Squire"],[10,"Knight"],[15,"Cavalier"],[20,"Marshal"],[25,"Baron"],
+    [30,"Viscount"],[35,"Earl"],[40,"Marquess"],[45,"Duke"],[50,"Archduke"],[55,"Prince"],
+    [60,"Crown Prince"],[70,"King"],[80,"High King"],[90,"Emperor"],[100,"Immortal"]];
+  const MAXL = 200;
+  const T = (() => { const t = [0, 0]; for (let L = 2; L <= MAXL; L++) { const k = L - 1; t[L] = t[L-1] + Math.round(100 + 25*k + 1.5*k*k); } return t; })();
+  const reach = (L) => (L <= 1 ? 0 : T[Math.min(L, MAXL)]);
+  const levelForXp = (x) => { if (x <= 0) return 1; let lo = 1, hi = MAXL; while (lo < hi) { const m = (lo+hi+1)>>1; if (T[m] <= x) lo = m; else hi = m - 1; } return lo; };
+  const titleForLevel = (L) => { let t = BANDS[0][1]; for (const [min, name] of BANDS) { if (L >= min) t = name; else break; } return t; };
+  function progress(x) { x = Math.max(0, Math.round(x)); const L = levelForXp(x); const s = reach(L), n = reach(L+1); return { total: x, level: L, title: titleForLevel(L), into: x - s, forNext: n - s }; }
+  const slug = (title) => title.toLowerCase().replace(/ /g, "-");
+  const FRAME = (title) => `../src/assets/images/title-frames/${slug(title)}-frame.webp`;
+  const AVATAR = "../src/assets/images/avatars/avatar-hero1.png";
+
+  // --- DOM ---
+  const el = (id) => document.getElementById(id);
+  el("face").src = AVATAR; el("lu-face").src = AVATAR;
+  const stage = el("stage"), medallion = el("medallion"), ring = el("ring");
+  const fill = el("fill"), levelEl = el("level"), titleEl = el("title"), xpInto = el("xpinto"), xpFor = el("xpfor"), floater = el("floater");
+  const levelup = el("levelup");
+
+  let currentFrameTitle = null;
+  function setFrame(title) { if (title !== currentFrameTitle) { ring.src = FRAME(title); currentFrameTitle = title; } }
+  function render(x) { const p = progress(x); fill.style.width = (100 * p.into / Math.max(1, p.forNext)) + "%"; levelEl.textContent = p.level; titleEl.textContent = p.title; xpInto.textContent = Math.round(p.into); xpFor.textContent = p.forNext; setFrame(p.title); }
+
+  // Scenarios → { startTotal, award }
+  function scenario(key) {
+    const midKnight = reach(12) + 250; // comfortably inside a level, no level-up
+    switch (key) {
+      case "daily": return { start: midKnight, award: 50 };
+      case "clean": return { start: midKnight, award: 75 };
+      case "win": return { start: midKnight, award: 80 };
+      case "lvl-same": return { start: reach(13) - 40, award: 50 }; // L12→L13, still Knight
+      case "lvl-knight": return { start: reach(10) - 40, award: 50 };
+      case "lvl-duke": return { start: reach(45) - 40, award: 50 };
+      case "lvl-immortal": return { start: reach(100) - 40, award: 50 };
+      case "multi": return { start: reach(10) + 100, award: 3000 };
+      default: return { start: midKnight, award: 50 };
+    }
+  }
+
+  let raf = 0, last = { start: reach(12) + 250, award: 50 };
+  function play(cfg) {
+    last = cfg;
+    cancelAnimationFrame(raf);
+    hideLevelUp();
+    hideInline();
+    const from = cfg.start, to = cfg.start + cfg.award;
+    const fromLevel = levelForXp(from), toLevel = levelForXp(to);
+    render(from);
+    floater.textContent = "+" + cfg.award + " XP";
+    floater.classList.remove("go"); void floater.offsetWidth; floater.classList.add("go");
+    const dur = 1400, t0 = performance.now();
+    let lastLevel = fromLevel;
+    function frame(now) {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      const cur = from + (to - from) * e;
+      render(cur);
+      const lv = levelForXp(cur);
+      if (lv !== lastLevel) { medallion.classList.remove("pulse"); void medallion.offsetWidth; medallion.classList.add("pulse"); lastLevel = lv; }
+      if (p < 1) raf = requestAnimationFrame(frame);
+      else {
+        render(to);
+        if (toLevel > fromLevel) {
+          const newTitle = titleForLevel(toLevel) !== titleForLevel(fromLevel);
+          // New Title → full celebration overlay; same Title → lighter inline chip.
+          if (newTitle) showLevelUp(toLevel, titleForLevel(toLevel));
+          else showInline();
+        }
+      }
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  // Full overlay — reserved for crossing into a NEW Title.
+  function showLevelUp(level, title) {
+    el("lu-ring").src = FRAME(title);
+    el("lu-kicker").textContent = "New Title";
+    el("lu-hero").textContent = title;
+    el("lu-sub").textContent = "Level " + level;
+    levelup.classList.add("show");
+  }
+  function hideLevelUp() { levelup.classList.remove("show"); }
+
+  // Lighter inline flourish — a same-Title level tick (no backdrop). The bar,
+  // level number and medallion pulse already updated; this just marks the moment.
+  const inlineChip = el("lvlup-inline");
+  function showInline() { inlineChip.classList.remove("show"); void inlineChip.offsetWidth; inlineChip.classList.add("show"); }
+  function hideInline() { inlineChip.classList.remove("show"); }
+
+  // Controls
+  for (const b of document.querySelectorAll("[data-bg]")) b.addEventListener("click", () => {
+    document.querySelectorAll("[data-bg]").forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    stage.className = "stage " + b.dataset.bg;
+  });
+  for (const b of document.querySelectorAll("[data-scn]")) b.addEventListener("click", () => play(scenario(b.dataset.scn)));
+  el("replay").addEventListener("click", () => play(last));
+  el("lu-dismiss").addEventListener("click", hideLevelUp);
+  levelup.addEventListener("click", (e) => { if (e.target === levelup) hideLevelUp(); });
+
+  // Initial paint
+  render(last.start);
+</script>
+</body>
+</html>

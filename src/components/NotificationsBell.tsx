@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Badge, Box, IconButton, Popover, Stack, Tooltip, Typography } from "@mui/material";
 import { SmallIcon } from "./SmallIcon";
+import { FrameLayer, frameInset, panelClipPath } from "./GamePanel";
 import { useNotifications, useMarkNotificationsRead, useUnreadCount } from "../hooks/useNotifications";
 import type { NotificationResponse } from "../api/notifications";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { PANEL_FRAME } from "../theme/tokens";
 import {
   ACCENT_PRIMARY,
   SURFACE_800,
@@ -12,6 +14,8 @@ import {
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from "../constants";
+
+const PANEL_INSET = frameInset(PANEL_FRAME);
 
 // Which friends-dialog tab a notification should open when clicked.
 export type NotificationTarget = "friends" | "requests";
@@ -105,28 +109,44 @@ export function NotificationsBell({ onNavigate, tooltip }: NotificationsBellProp
           paper: {
             sx: {
               width: 340,
-              maxHeight: 420,
               mt: -1,
               backgroundColor: SURFACE_800,
-              border: `1px solid ${SURFACE_BORDER}`,
-              borderRadius: "12px",
               color: TEXT_PRIMARY,
+              // Framed, so the same three rules the dialog needs apply:
+              // no border, no radius (the gilt corners are square), and no
+              // clipping — `overflow: hidden` would cut the frame layer to the
+              // padding box. The scroll moves to the list below instead, which
+              // also stops the frame scrolling away with the content.
+              border: "none",
+              borderRadius: 0,
+              overflow: "visible",
+              // Chamfer the fill to the frame's corners, or a triangle of
+              // surface shows outside the gilt at each one.
+              clipPath: panelClipPath(PANEL_FRAME),
+              paddingTop: `${PANEL_INSET.top}px`,
+              paddingRight: `${PANEL_INSET.right}px`,
+              paddingBottom: `${PANEL_INSET.bottom}px`,
+              paddingLeft: `${PANEL_INSET.left}px`,
             },
           },
         }}
       >
-        <Box sx={{ px: 2, py: 1.5, borderBottom: `1px solid ${SURFACE_BORDER}` }}>
+        <FrameLayer art={PANEL_FRAME} />
+        <Box sx={{ px: 1, py: 1.5, borderBottom: `1px solid ${SURFACE_BORDER}` }}>
           <Typography sx={{ fontWeight: 700, color: TEXT_PRIMARY }}>Notifications</Typography>
         </Box>
 
         {items.length === 0 ? (
-          <Box sx={{ px: 2, py: 4 }}>
+          <Box sx={{ px: 1, py: 4 }}>
             <Typography variant="body2" sx={{ color: TEXT_MUTED, textAlign: "center" }}>
               No notifications yet.
             </Typography>
           </Box>
         ) : (
-          <Stack direction="column">
+          // maxHeight lives here now rather than on the paper: the header and
+          // footer stay put and only the list scrolls, so the frame is never
+          // scrolled out of view.
+          <Stack direction="column" sx={{ maxHeight: 340, overflowY: "auto" }}>
             {items.map((n) => (
               <Stack
                 key={n.id}
@@ -135,7 +155,7 @@ export function NotificationsBell({ onNavigate, tooltip }: NotificationsBellProp
                 sx={{
                   alignItems: "center",
                   gap: 1.25,
-                  px: 2,
+                  px: 1,
                   py: 1.25,
                   cursor: "pointer",
                   // Subtle highlight for unread items.
@@ -147,6 +167,7 @@ export function NotificationsBell({ onNavigate, tooltip }: NotificationsBellProp
                   username={n.actor?.username ?? "?"}
                   avatarKey={n.actor?.avatarKey}
                   size={36}
+                  rim
                 />
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Typography variant="body2" sx={{ color: TEXT_PRIMARY, lineHeight: 1.3 }}>
@@ -165,7 +186,7 @@ export function NotificationsBell({ onNavigate, tooltip }: NotificationsBellProp
         )}
 
         {items.length > 0 && (
-          <Box sx={{ px: 2, py: 1, borderTop: `1px solid ${SURFACE_BORDER}` }}>
+          <Box sx={{ px: 1, py: 1, borderTop: `1px solid ${SURFACE_BORDER}` }}>
             <Typography variant="caption" sx={{ color: TEXT_SECONDARY }}>
               Showing your latest notifications
             </Typography>

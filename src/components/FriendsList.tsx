@@ -140,6 +140,7 @@ export function FriendsList() {
                       avatarKey={friend.avatarKey}
                       rating={friend.rating}
                       online={online}
+                      rim
                     />
                   </Box>
                   {/* Challenge only online friends — the service rejects offline targets. */}

@@ -32,7 +32,7 @@ const topics: HelpTopic[] = [
     answer: (
       <>
         Puzzles are short tactical challenges. Try the <Link to="/puzzles/daily">Daily Puzzle</Link> for a fresh one
-        each day, or work through <Link to="/puzzles/random">Random Puzzles</Link> at your own pace.
+        each day, or work through the <Link to="/puzzles/academy">Puzzle Academy</Link> at your own pace.
       </>
     ),
   },

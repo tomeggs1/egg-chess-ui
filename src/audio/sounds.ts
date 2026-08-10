@@ -3,7 +3,7 @@
 // sound is tunable here. All sounds are short percussive "knocks" kept
 // deliberately quiet — see MASTER_GAIN.
 
-export type SoundType = "move" | "capture" | "check" | "castle" | "gameEnd";
+export type SoundType = "move" | "capture" | "check" | "castle" | "gameEnd" | "drawOffer";
 
 // Overall ceiling on how loud any sound can be, layered on top of each sound's
 // own per-voice gains. Kept low so the effect stays subtle.
@@ -109,6 +109,16 @@ function render(ac: AudioContext, out: AudioNode, sound: SoundType) {
       tone(ac, out, { freq: 170, type: "sine", duration: 0.08, gain: 0.4, sweepTo: 120 });
       noiseClick(ac, out, { duration: 0.035, gain: 0.45, filterFreq: 2000, q: 0.8, delay: 0.11 });
       tone(ac, out, { freq: 150, type: "sine", duration: 0.08, gain: 0.38, sweepTo: 110, delay: 0.11 });
+      break;
+    case "drawOffer":
+      // A question, not an event: two rising notes that end unresolved, so it
+      // reads as "well?" rather than as something that has already happened.
+      // Deliberately unlike `check` — that is also rising, so this sits lower,
+      // is slower, and uses a softer sine to keep the two apart in the ear.
+      // Longer than any board sound because it has to be noticed peripherally
+      // by someone whose eyes are on the board.
+      tone(ac, out, { freq: 392, type: "sine", duration: 0.16, gain: 0.32 });
+      tone(ac, out, { freq: 523, type: "sine", duration: 0.30, gain: 0.30, delay: 0.14 });
       break;
     case "gameEnd":
       // A gentle descending two-note chime to signal finality.

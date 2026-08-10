@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { XpAward } from "./xp";
 
 /** A move over the wire (mirrors MoveDto on the service). */
 export interface WireMove {
@@ -22,6 +23,10 @@ export interface GameState {
   blackUsername: string;
   whiteAvatarKey: string | null;
   blackAvatarKey: string | null;
+  whiteTitle: string | null; // XP Title for the game-over crest frame; null while active
+  blackTitle: string | null;
+  whiteXpAward: XpAward | null; // XP earned from THIS game; null until it settles / if unrated
+  blackXpAward: XpAward | null;
   whiteRating: number;
   blackRating: number;
   whiteRatingChange: number | null; // signed delta from this game; null while active / casual

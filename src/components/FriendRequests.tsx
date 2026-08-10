@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Box,
-  Button as MuiButton,
   Chip,
   CircularProgress,
   Divider,
@@ -21,13 +20,13 @@ import {
 } from "../hooks/useFriends";
 import type { FriendshipResponse, PlayerSearchResult } from "../api/friends";
 import { Icon } from "../icons";
+import { GameButton } from "./GameButton";
 import { PlayerBadge } from "./PlayerBadge";
 import {
   ACCENT_PRIMARY,
   COLOR_SUCCESS,
   SURFACE_BORDER,
   TEXT_MUTED,
-  TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from "../constants";
 
@@ -39,27 +38,26 @@ function Row({ children, action }: { children: React.ReactNode; action: React.Re
       sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, py: 1, px: 1, borderRadius: "10px" }}
     >
       {children}
-      {action}
+      {/* flexShrink:0 so a long username squeezes the BADGE, never the buttons.
+          A compressed plaque wraps its label onto two lines rather than
+          truncating, which is far uglier than a clipped username. */}
+      <Box sx={{ flexShrink: 0 }}>{action}</Box>
     </Stack>
   );
 }
 
-const primaryBtnSx = {
-  textTransform: "none",
-  fontWeight: 600,
-  borderRadius: "8px",
-  backgroundColor: ACCENT_PRIMARY,
-  "&:hover": { backgroundColor: ACCENT_PRIMARY },
-};
-
-const outlineBtnSx = {
-  textTransform: "none",
-  fontWeight: 600,
-  borderRadius: "8px",
-  color: TEXT_SECONDARY,
-  borderColor: SURFACE_BORDER,
-  "&:hover": { borderColor: ACCENT_PRIMARY, color: TEXT_PRIMARY },
-};
+/*
+ * EVERY BUTTON HERE IS SECONDARY, including Accept.
+ *
+ * These are repeated row actions — one set per search result, one per incoming
+ * request — so "one primary per decision point" fails by construction: a list
+ * of gilt plaques reads as a wall rather than a call to action. The page's
+ * decision is which row to act on, and that is made by reading the names, not
+ * by following emphasis.
+ *
+ * Decline and Cancel are not `danger` either. Refusing or withdrawing a friend
+ * request destroys nothing; red stays reserved for resigning a rated game.
+ */
 
 function SearchResults({ query }: { query: string }) {
   const { data: results, isLoading, isError } = usePlayerSearch(query);
@@ -96,30 +94,30 @@ function SearchResults({ query }: { query: string }) {
         return <Chip label="Requested" size="small" sx={{ color: TEXT_MUTED, borderColor: SURFACE_BORDER }} variant="outlined" />;
       case "PENDING_INCOMING":
         return (
-          <MuiButton
+          <GameButton
             size="small"
-            variant="contained"
-            disableElevation
+            variant="secondary"
             disabled={accept.isPending && accept.variables === r.friendshipId}
             onClick={() => r.friendshipId != null && accept.mutate(r.friendshipId)}
-            sx={primaryBtnSx}
           >
             Accept
-          </MuiButton>
+          </GameButton>
         );
       default:
         return (
-          <MuiButton
+          // The glyph stays. It is a plain PLUS, which is one of the few
+          // shapes that survives the 13px a small button gives it — the
+          // explorer's narrow arrows did not — and this is a repeated row, so
+          // the symbol is scanned rather than read.
+          <GameButton
             size="small"
-            variant="contained"
-            disableElevation
-            startIcon={<Icon name="add-friend" />}
+            variant="secondary"
             disabled={send.isPending && send.variables === r.username}
             onClick={() => send.mutate(r.username)}
-            sx={primaryBtnSx}
           >
+            <Icon name="add-friend" />
             Add
-          </MuiButton>
+          </GameButton>
         );
     }
   };
@@ -128,7 +126,7 @@ function SearchResults({ query }: { query: string }) {
     <Stack direction="column" sx={{ maxHeight: 300, overflowY: "auto", pr: 0.5 }}>
       {results.map((r) => (
         <Row key={r.id} action={action(r)}>
-          <PlayerBadge username={r.username} avatarKey={r.avatarKey} rating={r.rating} />
+          <PlayerBadge username={r.username} avatarKey={r.avatarKey} rating={r.rating} rim />
         </Row>
       ))}
     </Stack>
@@ -173,29 +171,26 @@ function PendingRequests() {
               key={f.id}
               action={
                 <Stack direction="row" sx={{ gap: 0.75 }}>
-                  <MuiButton
+                  <GameButton
                     size="small"
-                    variant="contained"
-                    disableElevation
+                    variant="secondary"
                     disabled={accept.isPending && accept.variables === f.id}
                     onClick={() => accept.mutate(f.id)}
-                    sx={primaryBtnSx}
                   >
                     Accept
-                  </MuiButton>
-                  <MuiButton
+                  </GameButton>
+                  <GameButton
                     size="small"
-                    variant="outlined"
+                    variant="secondary"
                     disabled={decline.isPending && decline.variables === f.id}
                     onClick={() => decline.mutate(f.id)}
-                    sx={outlineBtnSx}
                   >
                     Decline
-                  </MuiButton>
+                  </GameButton>
                 </Stack>
               }
             >
-              <PlayerBadge username={f.requester.username} avatarKey={f.requester.avatarKey} rating={f.requester.rating} />
+              <PlayerBadge username={f.requester.username} avatarKey={f.requester.avatarKey} rating={f.requester.rating} rim />
             </Row>
           ))}
         </Stack>
@@ -212,18 +207,17 @@ function PendingRequests() {
             <Row
               key={f.id}
               action={
-                <MuiButton
+                <GameButton
                   size="small"
-                  variant="outlined"
+                  variant="secondary"
                   disabled={cancel.isPending && cancel.variables === f.id}
                   onClick={() => cancel.mutate(f.id)}
-                  sx={outlineBtnSx}
                 >
                   Cancel
-                </MuiButton>
+                </GameButton>
               }
             >
-              <PlayerBadge username={f.addressee.username} avatarKey={f.addressee.avatarKey} rating={f.addressee.rating} />
+              <PlayerBadge username={f.addressee.username} avatarKey={f.addressee.avatarKey} rating={f.addressee.rating} rim />
             </Row>
           ))}
         </Stack>

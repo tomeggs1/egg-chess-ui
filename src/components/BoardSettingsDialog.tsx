@@ -1,5 +1,6 @@
-import { Stack, Switch, Typography } from "@mui/material";
+import { Stack, Typography } from "@mui/material";
 import { Icon } from "../icons";
+import { GameCheck } from "./GameCheck";
 import { GameDialog } from "./GameDialog";
 import { PieceThemePicker } from "./PieceThemePicker";
 import { BoardThemePicker } from "./BoardThemePicker";
@@ -54,10 +55,16 @@ export default function BoardSettingsDialog({ open, onClose }: BoardSettingsDial
               Play a sound when a move is made
             </Typography>
           </Stack>
-          <Switch
+          {/* The sentence to the left describes the setting; this names the
+              value, so it reads "…when a move is made   [shield] On". The
+              speaker glyph beside the sentence already tracks the state too —
+              kept, because it is the thing you notice at a glance in a list of
+              settings, where the shield is the thing you click. */}
+          <GameCheck
             checked={soundEnabled}
-            onChange={(e) => setSoundEnabled(e.target.checked)}
-            slotProps={{ input: { "aria-label": "Move sounds" } }}
+            onChange={setSoundEnabled}
+            label={soundEnabled ? "On" : "Off"}
+            aria-label="Move sounds"
           />
         </Stack>
     </GameDialog>

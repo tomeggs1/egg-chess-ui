@@ -1,15 +1,21 @@
-import { Avatar, Badge, type SxProps, type Theme } from "@mui/material";
+import { Avatar, Badge, Box, type SxProps, type Theme } from "@mui/material";
 import { AVATAR_PRESETS_BY_KEY, fallbackColor } from "../data/avatars";
-import { COLOR_SUCCESS, SURFACE_800, TEXT_MUTED, TEXT_PRIMARY } from "../constants";
+import { ACCENT_BRIGHT, ACCENT_PRIMARY, COLOR_SUCCESS, SURFACE_800, TEXT_MUTED, TEXT_PRIMARY } from "../constants";
 
 interface PlayerAvatarProps {
   username: string;
   /** Preset key, or null/undefined for the initials fallback. */
   avatarKey?: string | null;
-  /** Diameter in px. */
+  /** Diameter in px (the face). A gilt rim, if enabled, is added around it. */
   size?: number;
   /** Tooltip / accessible label; defaults to the username. */
   title?: string;
+  /**
+   * Wrap the face in a raised gilt medallion rim (bright top lip, bevelled
+   * shadow) — the app's default avatar "chrome". Adds ~8% of `size` of footprint
+   * on every edge. Off by default so plain sites are unaffected.
+   */
+  rim?: boolean;
   /**
    * Online status. When provided, a colored status dot is shown (green online,
    * grey offline); omit it where presence isn't known to show no dot.
@@ -23,10 +29,10 @@ interface PlayerAvatarProps {
  * has one, otherwise the first letter of their username on a solid color
  * derived deterministically from the name. Optionally overlays a presence dot.
  */
-export function PlayerAvatar({ username, avatarKey, size = 40, title, online, sx }: PlayerAvatarProps) {
+export function PlayerAvatar({ username, avatarKey, size = 40, title, rim, online, sx }: PlayerAvatarProps) {
   const preset = avatarKey ? AVATAR_PRESETS_BY_KEY[avatarKey] : undefined;
 
-  const avatar = preset ? (
+  const face = preset ? (
     <Avatar
       src={preset.src}
       alt={title ?? preset.label}
@@ -50,6 +56,34 @@ export function PlayerAvatar({ username, avatarKey, size = 40, title, online, sx
     >
       {(username.trim()[0] ?? "?").toUpperCase()}
     </Avatar>
+  );
+
+  // Optional gilt rim: a raised gold ring the face sits inside. The ring is
+  // padding around a linear-gradient plate; the shadows carve the bevel.
+  const ring = Math.max(2, Math.round(size * 0.08));
+  const avatar = rim ? (
+    <Box
+      sx={{
+        width: size + ring * 2,
+        height: size + ring * 2,
+        boxSizing: "border-box",
+        p: `${ring}px`,
+        borderRadius: "50%",
+        display: "grid",
+        placeItems: "center",
+        flexShrink: 0,
+        background: `linear-gradient(145deg, ${ACCENT_BRIGHT} 0%, ${ACCENT_PRIMARY} 55%, ${ACCENT_PRIMARY} 100%)`,
+        boxShadow: [
+          "inset 0 1px 1px rgba(255, 255, 255, 0.55)", // top highlight lip
+          "inset 0 -2px 3px rgba(0, 0, 0, 0.45)", // bottom bevel shadow
+          "0 1px 3px rgba(0, 0, 0, 0.5)", // drop shadow
+        ].join(", "),
+      }}
+    >
+      {face}
+    </Box>
+  ) : (
+    face
   );
 
   if (online === undefined) {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { Board } from "../board/Board";
@@ -8,10 +9,12 @@ import { PromotionPicker } from "../components/PromotionPicker";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PlayerBadge } from "../components/PlayerBadge";
 import { PlayerAvatar } from "../components/PlayerAvatar";
+import { FramedAvatar } from "../components/FramedAvatar";
+import { GamePanel } from "../components/GamePanel";
 import { GameMovesPanel } from "../components/GameMovesPanel";
 import { WinConfetti } from "../components/WinConfetti";
 import StartGameDialog from "../components/StartGameDialog";
-import { Button } from "../components/Button";
+import { GameButton } from "../components/GameButton";
 import ScrollImage from "../assets/images/long-scroll.webp";
 import { uiPieceSrc } from "../data/pieceAssets";
 import { useAuth } from "../auth/AuthContext";
@@ -25,6 +28,8 @@ import {
   useSubmitMove,
 } from "../hooks/useGame";
 import { useGameChannel } from "../hooks/useGameChannel";
+import { xpKey } from "../hooks/useXp";
+import type { XpAward } from "../api/xp";
 import { useFriends } from "../hooks/useFriends";
 import { useSound } from "../audio/SoundContext";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
@@ -37,9 +42,10 @@ import {
   COLOR_ERROR,
   COLOR_SUCCESS,
   ACCENT_BRIGHT,
-  CTA_SECONDARY,
+  ACCENT_PRIMARY,
+  BORDER_WIDTH,
+  RADIUS,
   RESULT_ACCENT,
-  SURFACE_600,
   SURFACE_BLACK,
   SURFACE_BORDER,
   TEXT_PRIMARY,
@@ -108,6 +114,7 @@ export default function GamePage() {
   const { gameId } = useParams();
   const id = gameId ?? "";
   const { player } = useAuth();
+  const queryClient = useQueryClient();
   const { data: state, isLoading, error } = useGame(id);
   useGameChannel(id);
   const submit = useSubmitMove(id);
@@ -160,6 +167,22 @@ export default function GamePage() {
   const myColor: PieceColor | null =
     state && me === state.whiteUsername ? "white" : state && me === state.blackUsername ? "black" : null;
   const isMyTurn = !!state && state.status === "ACTIVE" && myColor != null && state.sideToMove === myColor;
+
+  // The XP each side earned from this game arrives ONLY on the settling response;
+  // a later refetch of an over game carries none. Snapshot it so the quiet "+XP"
+  // on the crest persists, and refresh the XP query so the nav card syncs.
+  const [settleXp, setSettleXp] = useState<{ white: XpAward | null; black: XpAward | null } | null>(null);
+  useEffect(() => {
+    setSettleXp(null); // a different game — drop the previous snapshot
+  }, [id]);
+  const liveWhiteXp = state?.whiteXpAward ?? null;
+  const liveBlackXp = state?.blackXpAward ?? null;
+  useEffect(() => {
+    if (liveWhiteXp || liveBlackXp) {
+      setSettleXp({ white: liveWhiteXp, black: liveBlackXp });
+      queryClient.invalidateQueries({ queryKey: xpKey });
+    }
+  }, [liveWhiteXp, liveBlackXp, queryClient]);
 
   // The opponent, resolved from the friends list (human games are friends-only,
   // so this is present for a normal game and absent for a bot game) — used to
@@ -387,9 +410,14 @@ export default function GamePage() {
   const bottomColor: PieceColor = orientation;
   const usernameFor = (c: PieceColor) => (c === "white" ? state.whiteUsername : state.blackUsername);
   const avatarKeyFor = (c: PieceColor) => (c === "white" ? state.whiteAvatarKey : state.blackAvatarKey);
+  // XP Title, populated only once the game is over (drives the crest frame).
+  const titleFor = (c: PieceColor) => (c === "white" ? state.whiteTitle : state.blackTitle);
   const ratingFor = (c: PieceColor) => (c === "white" ? state.whiteRating : state.blackRating);
   // Signed rating delta from this game; null while active / casual (shown once settled).
   const ratingChangeFor = (c: PieceColor) => (c === "white" ? state.whiteRatingChange : state.blackRatingChange);
+  // XP earned from this game — read from the persisted settle snapshot so the
+  // quiet "+XP" line survives any later refetch of the finished game.
+  const xpAwardFor = (c: PieceColor) => (c === "white" ? settleXp?.white ?? null : settleXp?.black ?? null);
   const clockMsFor = (c: PieceColor) => (c === "white" ? state.whiteMs : state.blackMs);
   // Pieces a player has captured (their opponent's, so rendered in the opposite color).
   const capturedFor = (c: PieceColor) => (c === "white" ? state.capturedByWhite : state.capturedByBlack);
@@ -444,6 +472,9 @@ export default function GamePage() {
               outcomeAccent={boardAccent}
               checkBeams={checkBeams}
               onSquareClick={handleSquareClick}
+              canDragFrom={(file, rank) =>
+                isMyTurn && atLive && board.some((p) => p.file === file && p.rank === rank && p.color === myColor)
+              }
             />
             {pendingPromotion && (
               <PromotionPicker
@@ -474,17 +505,9 @@ export default function GamePage() {
           direction="column"
           sx={{ flexShrink: 0, width: { xs: "100%", md: 320 }, gap: 2, height: { md: "100%" }, minHeight: 0 }}
         >
-          <Box
-            sx={{
-              p: 2,
-              borderRadius: "16px",
-              backgroundColor: SURFACE_BLACK,
-              border: `1px solid ${SURFACE_BORDER}`,
-              textAlign: "center",
-            }}
-          >
+          <GamePanel inset={2} surface={SURFACE_BLACK} sx={{ borderRadius: 0, textAlign: "center" }}>
             <StatusLine state={state} myColor={myColor} isMyTurn={isMyTurn} />
-          </Box>
+          </GamePanel>
 
           <GameMovesPanel
             moves={state.moves}
@@ -574,17 +597,32 @@ export default function GamePage() {
                             : null;
                       const crest = (c: PieceColor, size: number) => {
                         const change = ratingChangeFor(c);
+                        const crestTitle = titleFor(c);
                         return (
                           <Stack sx={{ alignItems: "center", gap: 0.25 }}>
-                            <PlayerAvatar username={usernameFor(c)} avatarKey={avatarKeyFor(c)} size={size} />
+                            {crestTitle ? (
+                              // Full Title frame. `size` is the face; FramedAvatar's
+                              // size is the whole medallion footprint (face = HOLE_RATIO
+                              // of it), so scale up so the face matches the other crests.
+                              <FramedAvatar
+                                username={usernameFor(c)}
+                                avatarKey={avatarKeyFor(c)}
+                                title={crestTitle}
+                                size={Math.round(size / 0.476)}
+                                glow
+                              />
+                            ) : (
+                              // Defensive: no Title (shouldn't happen once over) → gilt rim.
+                              <PlayerAvatar username={usernameFor(c)} avatarKey={avatarKeyFor(c)} size={size} rim />
+                            )}
                             <Typography
-                              sx={{ fontWeight: 700, color: "#4a3113", fontSize: "0.82rem", lineHeight: 1.2 }}
+                              sx={{ fontWeight: 700, color: "#4a3113", fontSize: "1rem", lineHeight: 1.25 }}
                             >
                               {usernameFor(c)}
                             </Typography>
                             {change != null && (
                               <Typography
-                                sx={{ fontSize: "0.72rem", color: "#6b4a1e", fontVariantNumeric: "tabular-nums" }}
+                                sx={{ fontSize: "0.9rem", color: "#6b4a1e", fontVariantNumeric: "tabular-nums" }}
                               >
                                 {ratingFor(c)}{" "}
                                 <Box
@@ -598,13 +636,40 @@ export default function GamePage() {
                           </Stack>
                         );
                       };
-                      return winnerColor ? (
-                        <Box sx={{ mt: 0.5 }}>{crest(winnerColor, 56)}</Box>
-                      ) : (
-                        <Stack direction="row" sx={{ gap: 2, mt: 0.5 }}>
-                          {crest("white", 38)}
-                          {crest("black", 38)}
-                        </Stack>
+                      // The viewer's OWN XP (whatever the crest depicts) — quiet, and
+                      // clearly theirs, so a loser sees their real +40 rather than the
+                      // winner's number.
+                      const myAward = myColor ? xpAwardFor(myColor) : null;
+                      return (
+                        <>
+                          {winnerColor ? (
+                            <Box sx={{ mt: 0.5 }}>{crest(winnerColor, 56)}</Box>
+                          ) : (
+                            <Stack direction="row" sx={{ gap: 2, mt: 0.5 }}>
+                              {crest("white", 38)}
+                              {crest("black", 38)}
+                            </Stack>
+                          )}
+                          {myAward && myAward.amount > 0 && (
+                            <Typography
+                              sx={{
+                                mt: 0.75,
+                                fontSize: "0.78rem",
+                                fontWeight: 600,
+                                color: "#6b4a1e",
+                                opacity: 0,
+                                // Fades in a beat after the crest so it isn't lost in the reveal.
+                                "@keyframes xpQuietIn": {
+                                  from: { opacity: 0, transform: "translateY(3px)" },
+                                  to: { opacity: 0.9, transform: "translateY(0)" },
+                                },
+                                animation: "xpQuietIn 0.5s ease-out 0.7s forwards",
+                              }}
+                            >
+                              You earned +{myAward.amount} XP
+                            </Typography>
+                          )}
+                        </>
                       );
                     })()}
                   </Box>
@@ -614,13 +679,13 @@ export default function GamePage() {
           )}
           {over && opponent && (
             <Box sx={{ textAlign: "center", width: "100%" }}>
-              <Button
-                id="rematch"
-                type="primary"
-                label="Rematch"
-                onClick={() => setRematchOpen(true)}
-                style={{ backgroundColor: CTA_SECONDARY, width: "150px" }}
-              />
+              {/* The one primary on this screen, and only once the game is
+                  over — playing again is the forward action from a finished
+                  board. Natural width now: the 150px it used to be carried the
+                  presence a flat fill needed, which the plaque supplies. */}
+              <GameButton id="rematch" variant="primary" onClick={() => setRematchOpen(true)}>
+                Rematch
+              </GameButton>
             </Box>
           )}
         </Stack>
@@ -631,7 +696,13 @@ export default function GamePage() {
         title="Resign this game?"
         message="Your opponent will be awarded the win."
         confirmLabel="Resign"
-        confirmColor={COLOR_ERROR}
+        // Not "Cancel". ConfirmDialog gives the primary to the SAFE action, so
+        // this is the gilt button — and a dismissal word carrying the emphasis
+        // reads as "the attractive option is: stop". "Keep Playing" describes
+        // what pressing it gets you, which is the reason it holds the primary,
+        // and it pairs as a verb against "Resign" rather than a verb against a
+        // null.
+        cancelLabel="Keep Playing"
         emblem={ResignEmblem}
         onConfirm={() => {
           resign.mutate();
@@ -696,7 +767,7 @@ function PlayerRow({
       {/* Left: avatar + name + rating (same badge used across the app), with the
           settled rating delta beside it once the game is rated and over. */}
       <Stack direction="row" sx={{ alignItems: "center", gap: 1, minWidth: 0 }}>
-        <PlayerBadge username={username} avatarKey={avatarKey} rating={rating} size={40} sx={{ minWidth: 0 }} />
+        <PlayerBadge username={username} avatarKey={avatarKey} rating={rating} size={40} rim sx={{ minWidth: 0 }} />
         {ratingChange != null && (
           <Typography
             sx={{
@@ -858,42 +929,91 @@ function GameControls({
   onDeclineDraw: () => void;
   onResign: () => void;
 }) {
+  // Sound is the one channel that costs no gaze, which is the whole problem
+  // here — the player is looking at the board, not at this panel.
+  //
+  // Fires on the transition INTO the offer, so a re-broadcast of the same
+  // standing offer stays silent (offerDraw is idempotent server-side and
+  // re-sends on every call). The ref starts false so arriving into a game that
+  // already has an offer standing — a refresh mid-game — still announces it.
+  const { play } = useSound();
+  const wasOffered = useRef(false);
+  useEffect(() => {
+    if (drawOfferedToMe && !wasOffered.current) play("drawOffer");
+    wasOffered.current = drawOfferedToMe;
+  }, [drawOfferedToMe, play]);
+
   if (drawOfferedToMe) {
     return (
-      <Stack direction="column" sx={{ gap: 1 }}>
-        <Typography sx={{ color: TEXT_SECONDARY, fontSize: "0.85rem", textAlign: "center" }}>
+      <Stack
+        direction="column"
+        sx={{
+          gap: 1,
+          p: 1.25,
+          borderRadius: `${RADIUS.md}px`,
+          border: `${BORDER_WIDTH}px solid ${ACCENT_PRIMARY}`,
+          backgroundColor: "rgba(201, 162, 39, 0.10)",
+          // Entrance, then two slow pulses. This is the part that was missing:
+          // the offer used to arrive as a silent text swap in a side panel, and
+          // peripheral vision responds to MOTION ONSET, not to static text
+          // appearing outside the fovea. A player looking at the board could
+          // not see it.
+          "@keyframes drawOfferIn": {
+            from: { opacity: 0, transform: "translateY(6px)" },
+            to: { opacity: 1, transform: "translateY(0)" },
+          },
+          "@keyframes drawOfferPulse": {
+            "0%, 100%": { boxShadow: "0 0 0 0 rgba(201, 162, 39, 0)" },
+            "35%": { boxShadow: "0 0 0 4px rgba(201, 162, 39, 0.28)" },
+          },
+          animation: "drawOfferIn 220ms ease-out, drawOfferPulse 1100ms ease-out 180ms 2",
+          // The gilt, the sound and the copy still do their job without it.
+          "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+        }}
+      >
+        <Typography sx={{ color: ACCENT_BRIGHT, fontSize: "0.9rem", fontWeight: 600, textAlign: "center" }}>
           Your opponent offers a draw
         </Typography>
+        {/* Accept takes the primary as the affirmative answer to a direct
+            question. Declining is not destructive — and it is not even
+            required: the server treats your next move as an implicit decline
+            (LiveGameService.applyMove), which is exactly why this prompt can
+            sit here quietly instead of blocking the board with a modal. */}
         <Stack direction="row" sx={{ gap: 1 }}>
-          <Button id="accept-draw" type="primary" label="Accept" onClick={onAcceptDraw} style={{ flex: 1 }} />
-          <Button
-            id="decline-draw"
-            type="secondary"
-            label="Decline"
-            onClick={onDeclineDraw}
-            style={{ flex: 1, backgroundColor: SURFACE_600 }}
-          />
+          <GameButton id="accept-draw" variant="primary" onClick={onAcceptDraw} sx={{ flex: 1 }}>
+            Accept
+          </GameButton>
+          <GameButton id="decline-draw" variant="secondary" onClick={onDeclineDraw} sx={{ flex: 1 }}>
+            Decline
+          </GameButton>
         </Stack>
       </Stack>
     );
   }
   return (
     <Stack direction="row" sx={{ gap: 1 }}>
-      <Button
+      {/* Both secondary: during play the board is where the game happens, so
+          neither of these is the thing the player came to do.
+
+          flex:1 shares the row, but the two do not end up equal — "Draw
+          offered" is 148px against Resign's 85px, and with nowrap in force each
+          keeps its own label's width and splits only the slack. Equal halves
+          would put "Draw offered" on two lines in this 320px panel. */}
+      <GameButton
         id="offer-draw"
-        type="secondary"
-        label={drawOfferedByMe ? "Draw offered" : "Offer draw"}
-        isDisabled={drawOfferedByMe}
+        variant="secondary"
+        disabled={drawOfferedByMe}
         onClick={onOfferDraw}
-        style={{ flex: 1, backgroundColor: SURFACE_600 }}
-      />
-      <Button
-        id="resign"
-        type="secondary"
-        label="Resign"
-        onClick={onResign}
-        style={{ flex: 1, backgroundColor: SURFACE_600 }}
-      />
+        sx={{ flex: 1 }}
+      >
+        {drawOfferedByMe ? "Draw offered" : "Offer draw"}
+      </GameButton>
+      {/* Danger tints the label only, and it is secondary because it has to be:
+          no red clears AA on the gilt fill. The real guard is the confirmation
+          this opens, where Cancel holds the primary. */}
+      <GameButton id="resign" variant="secondary" danger onClick={onResign} sx={{ flex: 1 }}>
+        Resign
+      </GameButton>
     </Stack>
   );
 }

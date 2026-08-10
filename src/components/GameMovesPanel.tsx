@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef } from "react";
-import { Box, IconButton, Stack, Typography } from "@mui/material";
+import { Box, IconButton, Typography } from "@mui/material";
 import FirstPageRoundedIcon from "@mui/icons-material/FirstPageRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import LastPageRoundedIcon from "@mui/icons-material/LastPageRounded";
 import { sanFigurineFromUci } from "../board/san";
 import type { WireMove } from "../api/games";
-import { SURFACE_BLACK, SURFACE_BORDER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+import { GamePanel } from "./GamePanel";
+import { SURFACE_BLACK, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 
 const FILES = "abcdefgh";
 const square = (file: number, rank: number) => `${FILES[file] ?? "?"}${rank + 1}`;
@@ -60,16 +61,12 @@ export function GameMovesPanel({ moves, viewedPly, onSelect, standard }: GameMov
   const navSx = { color: TEXT_SECONDARY, "&.Mui-disabled": { color: "rgba(255,235,190,0.15)" } };
 
   return (
-    <Stack
-      direction="row"
-      sx={{
-        alignItems: "center",
-        gap: 0.25,
-        p: 0.5,
-        borderRadius: "12px",
-        backgroundColor: SURFACE_BLACK,
-        border: `1px solid ${SURFACE_BORDER}`,
-      }}
+    // inset 0: this is a tight control strip, and the frame's own 17-19px
+    // clearance is already more padding than the p:0.5 it replaces.
+    <GamePanel
+      inset={0}
+      surface={SURFACE_BLACK}
+      sx={{ borderRadius: 0, display: "flex", flexDirection: "row", alignItems: "center", gap: 0.25 }}
     >
       <IconButton size="small" disabled={viewedPly < 0} onClick={() => onSelect(-1)} sx={navSx} aria-label="Start">
         <FirstPageRoundedIcon fontSize="small" />
@@ -147,6 +144,6 @@ export function GameMovesPanel({ moves, viewedPly, onSelect, standard }: GameMov
       <IconButton size="small" disabled={viewedPly >= last} onClick={() => onSelect(last)} sx={navSx} aria-label="End">
         <LastPageRoundedIcon fontSize="small" />
       </IconButton>
-    </Stack>
+    </GamePanel>
   );
 }

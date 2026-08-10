@@ -12,6 +12,10 @@ export interface PlayerSummary {
   country?: string
   // Chosen preset avatar key, or null/absent for the default (initials).
   avatarKey?: string | null
+  // XP Title, for the framed avatar. Populated by the challenge endpoints; null
+  // on list endpoints (friends/messages) until those opt in (they need a batched
+  // lookup to avoid an N+1).
+  title?: string | null
   // When the player was last connected (ISO), or null if never.
   lastSeenAt?: string | null
 }

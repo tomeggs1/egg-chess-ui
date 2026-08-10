@@ -99,11 +99,14 @@ export const theme = createTheme({
 
   components: {
     // -------------------------------------------------------------------------
-    // Buttons. These values came from the static block that used to live in
-    // components/Button.tsx, so our wrapper is unchanged. The six files that
-    // import MuiButton directly (ChallengeManager, FriendRequests, SignUpDialog,
-    // StartGameDialog, GameHistoryPage, RankingsPage) previously rendered stock
-    // UPPERCASE Material buttons and now match the rest of the app.
+    // Buttons. NOTHING IN THE APP RENDERS A PLAIN MUI BUTTON ANY MORE — every
+    // one of the 33 call sites is a GameButton, which sets all of this itself
+    // (sx beats styleOverrides), so none of these values reach the screen today.
+    //
+    // Kept as a floor, not as dead code: a raw <Button> dropped in later would
+    // otherwise render stock UPPERCASE Material on white, which is exactly what
+    // this block was added to stop. If you find yourself relying on it, reach
+    // for GameButton instead.
     // -------------------------------------------------------------------------
     MuiButton: {
       styleOverrides: {
@@ -128,9 +131,17 @@ export const theme = createTheme({
     },
 
     // -------------------------------------------------------------------------
-    // Toggle buttons are a SEPARATE component from MuiButton, so the block above
-    // never reached them — five files styled them by hand and they rendered in
-    // body type while every real button was engraved caps.
+    // Toggle buttons. NOTHING IN THE APP RENDERS ONE ANY MORE — all four
+    // segmented groups are GameToggle, which paints plaque art and sets its own
+    // type, so none of these values reach the screen today.
+    //
+    // Kept as a floor, for the same reason as MuiButton above: a stray
+    // <ToggleButton> dropped in later would otherwise render stock Material.
+    // Reach for GameToggle instead.
+    //
+    // Note `textTransform: uppercase` here was rejected by every single call
+    // site — all four overrode it to "none" before they were migrated. If this
+    // block ever comes back into use, that is the line to reconsider first.
     // -------------------------------------------------------------------------
     MuiToggleButton: {
       styleOverrides: {
@@ -148,6 +159,113 @@ export const theme = createTheme({
             color: TEXT_PRIMARY,
             backgroundColor: CTA_PRIMARY,
             "&:hover": { backgroundColor: ACCENT_BRIGHT, color: "#1a1510" },
+          },
+        },
+      },
+    },
+
+    // -------------------------------------------------------------------------
+    // Alerts. Five call sites, all outlined, and every one of them was writing
+    // the same three lines by hand — because MUI's dark-mode outlined alert
+    // tints BOTH its border and its message with a lightened severity colour,
+    // which puts warm-orange text on a warm-stone panel and reads as damage
+    // rather than as a sentence.
+    //
+    // Two of the five were still painting #ef4444 and #22c55e, the pre-medieval
+    // error and success reds. #ef4444 sits on hue 0, which this palette
+    // reserves for HP, so those alerts were not merely unthemed — they were
+    // using a colour the palette forbids.
+    //
+    // Here the MESSAGE is parchment and only the border and icon carry the
+    // severity, so an alert reads as a bordered note whose colour tells you how
+    // worried to be. Severity colours come from the palette, which already maps
+    // to the tokens.
+    // -------------------------------------------------------------------------
+    MuiAlert: {
+      // Every call site passed this. MUI's own default is "standard", a filled
+      // pastel bar that belongs to no part of this theme.
+      defaultProps: { variant: "outlined" },
+      styleOverrides: {
+        root: {
+          color: TEXT_PRIMARY,
+          borderWidth: BORDER_WIDTH,
+          borderRadius: RADIUS.md,
+          // Centred, because these are one-liners; MUI top-aligns the icon for
+          // multi-line alerts and it floats oddly on a single row.
+          alignItems: "center",
+        },
+        // `colorError` and friends, not `outlinedError`: this MUI keys the
+        // severity slots off the COLOR, independently of the variant.
+        colorError: { borderColor: COLOR_ERROR, "& .MuiAlert-icon": { color: COLOR_ERROR } },
+        colorWarning: { borderColor: COLOR_WARNING, "& .MuiAlert-icon": { color: COLOR_WARNING } },
+        colorSuccess: { borderColor: COLOR_SUCCESS, "& .MuiAlert-icon": { color: COLOR_SUCCESS } },
+        colorInfo: { borderColor: COLOR_INFO, "& .MuiAlert-icon": { color: COLOR_INFO } },
+      },
+    },
+
+    // -------------------------------------------------------------------------
+    // Tooltips. Seven call sites, none of them styled — every one rendered
+    // stock Material: a grey #616161 slab in Roboto at 11px. Four of them fire
+    // on the collapsed nav rail, which made them the only part of that rail
+    // that was not medieval.
+    //
+    // Body face, not display. Four of the seven stand in for a nav label that
+    // is itself set in the body face when the rail is expanded, so a tooltip is
+    // the same word in the same voice — Cinzel would make the collapsed rail
+    // shout what the expanded one says quietly.
+    //
+    // An ornamental panel was prototyped for this and rejected: the design
+    // carried a crest, a title and a sentence, and every live tooltip is one
+    // word or a short phrase. See prototypes/game-tooltip.html.
+    // -------------------------------------------------------------------------
+    MuiTooltip: {
+      // Two sites asked for an arrow and five did not, with no reason for the
+      // split. The arrow ties the tip to what it describes, which matters most
+      // on the icon rail where several targets sit in a column.
+      defaultProps: { arrow: true },
+      styleOverrides: {
+        tooltip: {
+          // The DARKEST surface, not the panel one. A tooltip floats above
+          // everything, and SURFACE_800 sat only a shade below the nav rail's
+          // SURFACE_700 — the two read as one soft blur rather than as a label
+          // lifted off the rail. Against SURFACE_BLACK the bronze edge reads.
+          backgroundColor: SURFACE_BLACK,
+          color: TEXT_PRIMARY,
+          border: `1px solid ${SURFACE_BORDER}`,
+          // 1px, not the theme's usual 2px: at 13px text a 2px bronze edge
+          // reads as a button rather than as a label floating over the page.
+          borderRadius: RADIUS.sm,
+          fontFamily: FONT.body,
+          fontSize: 13,
+          fontWeight: FONT_WEIGHT.regular,
+          letterSpacing: "0.01em",
+          padding: "6px 10px",
+          boxShadow: SHADOW.md,
+        },
+        // The arrow takes the SAME bronze edge as the tooltip body. Against a
+        // dark page an unoutlined arrow is a black triangle on near-black and
+        // simply disappears, leaving the tip looking unanchored.
+        //
+        // This was previously thought impossible ("MUI clips it to a triangle and
+        // two of its sides are the cut"). The clip is real but the conclusion was
+        // backwards. MUI's arrow is a 1em x 0.71em span with `overflow: hidden`,
+        // containing a ::before square rotated 45deg. The two square sides that
+        // survive that clip are exactly the two OUTWARD-facing ones — the
+        // triangle's slanted edges. So a border on ::before draws only where it is
+        // wanted, and the clipped-away sides never paint.
+        //
+        // The triangle's base needs no border and gets none: it is the clip
+        // boundary, not an edge. The body's own border behind it is covered
+        // because MUI renders the arrow as a CHILD of the tooltip, and children
+        // paint above their parent's border.
+        arrow: {
+          color: SURFACE_BLACK,
+          "&::before": {
+            border: `1px solid ${SURFACE_BORDER}`,
+            // index.css sets `* { box-sizing: border-box }`, which does not match
+            // pseudo-elements — so without this the border would grow the square
+            // and the arrow would no longer match the body's edge.
+            boxSizing: "border-box",
           },
         },
       },

@@ -1,0 +1,184 @@
+"""Generate prototypes/game-check.html — the shield checkbox, all four sites.
+
+    python scripts/build-check-prototype.py
+
+Static and self-contained: open with file://, no dev server.
+
+RASTER, cut from the mockup by scripts/cutout-shield.py — the same pipeline as
+the dividers, the small icons and the button slices. An earlier pass drew the
+shield in SVG and guessed at its fill; seeing the real art settled it, and the
+guess was wrong: the active shield has a DARK body with a gold rim and tick, not
+a gilt body.
+
+The source is 170x173 and each shield about 47x57, which covers a 26px control
+at 2x and nothing beyond. Anything larger needs new art.
+"""
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "prototypes" / "game-check.html"
+
+# --- from theme/tokens.ts ----------------------------------------------------
+ACCENT_PRIMARY = "#c9a227"
+ACCENT_BRIGHT = "#e0bf6a"
+CTA_PRIMARY = "#8c6f18"
+CTA_PRIMARY_DARK = "#5f4a10"
+SURFACE_900 = "#16130f"
+SURFACE_800 = "#211c17"
+SURFACE_600 = "#3a3128"
+SURFACE_BORDER = "#4e4133"
+TEXT_PRIMARY = "#f2e9d8"
+TEXT_SECONDARY = "#c3b39a"
+TEXT_MUTED = "#9a8b74"
+
+
+SITES = [
+    ("BoardControls", "Show Coordinates", True),
+    ("BoardSettingsDialog", "Sound", True),
+    ("MoveSuggestions", "Show arrows", False),
+    ("StartGameDialog", "Rated", True),
+]
+
+HTML = f"""<!doctype html>
+<meta charset="utf-8"><title>GameCheck</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=EB+Garamond:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{{--ink:{TEXT_PRIMARY};--ink2:{TEXT_SECONDARY};--brass:{ACCENT_BRIGHT};--page:{SURFACE_900};--panel:{SURFACE_800}}}
+*{{box-sizing:border-box}}
+body{{margin:0;padding:26px;background:var(--page);font:15px 'EB Garamond',Georgia,serif;color:var(--ink)}}
+h1{{font:700 20px Cinzel,serif;letter-spacing:.06em;color:var(--brass);margin:0 0 4px}}
+h2{{font:600 13px Cinzel,serif;letter-spacing:.1em;text-transform:uppercase;color:#6d6252;margin:30px 0 14px}}
+.sub{{color:var(--ink2);margin:0 0 8px;max-width:96ch}}
+.grid{{display:flex;gap:46px;flex-wrap:wrap}}
+.col{{min-width:210px}}
+.name{{font:12px 'Roboto Mono',monospace;color:{TEXT_MUTED};margin-bottom:12px}}
+
+/* --- the control ------------------------------------------------------------
+   A button, not an <input>: the shield is drawn, and aria-checked carries the
+   state. Label sits to the right and is part of the hit target. */
+.gc{{display:inline-flex;align-items:center;gap:10px;background:none;border:0;padding:4px 2px;
+  cursor:pointer;font-family:Cinzel,serif;letter-spacing:.05em;line-height:1;
+  text-shadow:0 1px rgba(255,255,255,.14), 0 -1px rgba(0,0,0,.35)}}
+.gc svg{{display:block;flex:0 0 auto;transition:transform .12s ease}}
+.gc:hover svg{{transform:translateY(-1px)}}
+.gc:active svg{{transform:translateY(0)}}
+.gc[disabled]{{cursor:default;opacity:.5}}
+.gc[disabled]:hover svg{{transform:none}}
+/* Checked reads gold, unchecked reads parchment — matching the reference, where
+   the ON label is the gilt one. It is the opposite of the usual "active is
+   brighter" instinct, so it is worth a look before it ships. */
+.gc[aria-checked="true"] .lbl{{color:{ACCENT_BRIGHT}}}
+.gc[aria-checked="false"] .lbl{{color:{TEXT_PRIMARY}}}
+.tick{{fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}}
+.note{{margin-top:28px;padding:12px 16px;border-left:3px solid {ACCENT_PRIMARY};background:rgba(201,162,39,.07);
+  color:var(--ink2);font-size:13.5px;line-height:1.6;max-width:100ch}}
+.note b{{color:var(--ink)}} .note code{{color:var(--brass);font-size:12.5px}}
+</style>
+
+<h1>GameCheck</h1>
+<p class="sub">A shield that fills and takes a tick when on. Drawn, not cut — every one below is live,
+click to toggle.</p>
+
+<h2>The four switch sites</h2>
+<div class="grid" id="sites"></div>
+
+<h2>Sizes</h2>
+<div class="grid" id="sizes"></div>
+
+<h2>Disabled</h2>
+<div class="grid" id="states"></div>
+
+<div class="note">
+  <p><b>Raster, cut from the mockup</b> by <code>scripts/cutout-shield.py</code>. A flood from the image
+  edges does the separating: the backing is luminance 5-9 and the inactive shield's interior is 17, ten
+  levels apart, but its rim is 35 — so the flood stops at the rim and the dark interior survives whole.</p>
+  <p><b>Both states share one canvas, aligned on the shield body.</b> The active shield carries a glow the
+  inactive one does not, so their natural boxes differ by several pixels; left as cut, the shield would
+  jump every time you toggled it.</p>
+  <p><b>The label colours are inverted from the usual.</b> Checked is gold and unchecked is parchment,
+  because that is what the reference shows. Every other control in this app makes the ACTIVE thing
+  brighter, so this is worth a deliberate look rather than an assumption.</p>
+  <p><b>It behaves as a checkbox,</b> not a switch: <code>role="checkbox"</code>, <code>aria-checked</code>,
+  space and enter both toggle. The label is inside the hit target.</p>
+  <p><b>Generated by <code>scripts/build-check-prototype.py</code>.</b> The shield is one path; the sizes
+  below are the same 24x26 canvas at different heights.</p>
+</div>
+
+<script>
+const ART = "../src/assets/images";
+// Both states share one canvas and are aligned on the shield body, so toggling
+// swaps the picture without moving it. Sizing by HEIGHT keeps that true.
+function shield(checked, h) {{
+  return `<img src="${{ART}}/shield-${{checked ? "on" : "off"}}.webp" alt="" height="${{h}}">`;
+}}
+
+// Raised initial, same treatment the plaques use. An all-caps word is an
+// acronym and is left whole.
+function label(text) {{
+  return text.split(/(\\s+)/).map(p => {{
+    if (!p || /^\\s+$/.test(p)) return p;
+    if (p.length > 1 && p === p.toUpperCase() && /[A-Z]/.test(p)) return p;
+    const rest = p.slice(1);
+    return p[0].toUpperCase() + (rest ? `<span style="font-size:.8em">${{rest.toLowerCase()}}</span>` : "");
+  }}).join("");
+}}
+
+function make(host, {{ text, checked = false, h = 26, fontSize = 15, disabled = false }}) {{
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "gc";
+  b.setAttribute("role", "checkbox");
+  b.setAttribute("aria-checked", String(checked));
+  if (disabled) b.disabled = true;
+  const paint = () => {{
+    b.innerHTML = shield(b.getAttribute("aria-checked") === "true", h) +
+      `<span class="lbl" style="font-size:${{fontSize}}px">${{label(text)}}</span>`;
+  }};
+  b.onclick = () => {{
+    if (disabled) return;
+    b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true");
+    paint();
+  }};
+  paint();
+  host.appendChild(b);
+  host.appendChild(document.createElement("br"));
+}}
+
+function column(host, title, rows) {{
+  const col = document.createElement("div");
+  col.className = "col";
+  col.innerHTML = `<div class="name">${{title}}</div>`;
+  document.getElementById(host).appendChild(col);
+  rows.forEach(r => make(col, r));
+}}
+
+const SITE_ROWS = {SITES!r};
+column("sites", "as they will appear",
+  SITE_ROWS.map(([, text, checked]) => ({{ text, checked }})));
+
+column("sizes", "medium / small", [
+  {{ text: "Medium on", checked: true, h: 26, fontSize: 15 }},
+  {{ text: "Medium off", checked: false, h: 26, fontSize: 15 }},
+  {{ text: "Small on", checked: true, h: 20, fontSize: 13 }},
+  {{ text: "Small off", checked: false, h: 20, fontSize: 13 }},
+]);
+
+column("states", "disabled", [
+  {{ text: "On", checked: true, disabled: true }},
+  {{ text: "Off", checked: false, disabled: true }},
+]);
+</script>
+"""
+
+
+def main():
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    # The site list is emitted as JS; Python's repr of tuples is not an array.
+    import json
+    OUT.write_text(HTML.replace(f"{SITES!r}", json.dumps([list(s) for s in SITES])), encoding="utf8")
+    print(f"wrote {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,9 @@
 import { Box, Stack, Typography } from "@mui/material";
+import { GamePanel } from "./GamePanel";
 import { usePieceTheme } from "../pieces/PieceThemeContext";
 import { pieceSrc } from "../data/pieceAssets";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
-import { RADIUS, SURFACE_800, SURFACE_BORDER, TEXT_PRIMARY } from "../constants";
+import { RADIUS, SURFACE_800, TEXT_PRIMARY } from "../constants";
 
 interface PromotionPickerProps {
   color: PieceColor;
@@ -32,15 +33,13 @@ export function PromotionPicker({ color, options, onSelect, onCancel }: Promotio
         borderRadius: "16px",
       }}
     >
-      <Box
+      <GamePanel
         onClick={(e) => e.stopPropagation()}
-        sx={{
-          p: 2,
-          borderRadius: "14px",
-          backgroundColor: SURFACE_800,
-          border: `1px solid ${SURFACE_BORDER}`,
-          boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
-        }}
+        // inset 0: the frame's own 17-19px already exceeds the p:2 it replaces,
+        // and this floats over the board so every extra pixel covers a square.
+        inset={0}
+        surface={SURFACE_800}
+        sx={{ borderRadius: 0, boxShadow: "0 20px 50px rgba(0,0,0,0.6)" }}
       >
         <Typography variant="subtitle2" sx={{ color: TEXT_PRIMARY, mb: 1, textAlign: "center" }}>
           Promote to
@@ -64,7 +63,7 @@ export function PromotionPicker({ color, options, onSelect, onCancel }: Promotio
             </Box>
           ))}
         </Stack>
-      </Box>
+      </GamePanel>
     </Box>
   );
 }

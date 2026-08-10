@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Avatar frames — all 17 Titles on both backgrounds</title>
+<style>
+  :root {
+    --s: 118px;            /* frame footprint; set by the size buttons */
+    --hole: 0.476;         /* FramedAvatar HOLE_RATIO — face = footprint * hole */
+    --card: #211c17;       /* SURFACE_800 — nav player card */
+    --parch: #fad9a9;      /* long-scroll.webp centre — game-over crest */
+    /* crest dark-glow — every aspect fine-tuned by the sliders */
+    --aura-blur: 4px;      /* tight aura: blur */
+    --aura-a: 1;        /* tight aura: opacity */
+    --drop-y: 2px;         /* soft drop: vertical offset */
+    --drop-blur: 6px;      /* soft drop: blur */
+    --drop-a: 1;         /* soft drop: opacity */
+    --glow-color: #000000; /* glow colour */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #141414;
+    color: #e8e2d6;
+  }
+  header {
+    padding: 20px 28px 8px;
+  }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: #9a938a; font-size: 13px; }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 28px;
+    position: sticky;
+    top: 0;
+    background: #141414;
+    border-bottom: 1px solid #2a2a2a;
+    z-index: 5;
+  }
+  .controls span { color: #9a938a; font-size: 13px; }
+  .controls button {
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1px solid #3a3a3a;
+    background: #201c18;
+    color: #e8e2d6;
+    cursor: pointer;
+  }
+  .controls button.active {
+    border-color: #c9a227;
+    color: #f0d98a;
+    background: #2a2418;
+  }
+
+  .panel { padding: 24px 28px 40px; }
+  .panel.card { background: var(--card); }
+  .panel.crest {
+    /* parchment centre of the crest scroll */
+    background:
+      radial-gradient(120% 120% at 50% 30%, #fbe4bd 0%, var(--parch) 55%, #e9c896 100%);
+  }
+  .panel h2 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .panel.card h2 { color: #c9a227; }
+  .panel.crest h2 { color: #4a3113; }
+  .panel .hint { margin: 0 0 20px; font-size: 12px; }
+  .panel.card .hint { color: #8a837a; }
+  .panel.crest .hint { color: #6b4a1e; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 26px 16px;
+    justify-items: center;
+  }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+  .frame {
+    position: relative;
+    width: var(--s);
+    height: var(--s);
+  }
+  .frame .face {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: calc(var(--s) * var(--hole));
+    height: calc(var(--s) * var(--hole));
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .frame .ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .label { font-size: 12px; font-weight: 600; }
+  .panel.card .label { color: #cfc7b8; }
+  .panel.crest .label { color: #4a3113; }
+
+  /* Dark glow behind the frame — only on the light crest panel. drop-shadow
+     follows the ring's alpha shape, so the glow hugs the ornaments (not a box).
+     Two stacked shadows: a tight aura + a softer, offset drop, each with its own
+     blur/opacity, sharing one colour. Set both opacities to 0 for no glow. */
+  .panel.crest .frame .ring {
+    filter:
+      drop-shadow(0 0 var(--aura-blur) color-mix(in srgb, var(--glow-color) calc(var(--aura-a) * 100%), transparent))
+      drop-shadow(0 var(--drop-y) var(--drop-blur) color-mix(in srgb, var(--glow-color) calc(var(--drop-a) * 100%), transparent));
+  }
+
+  .controls { flex-wrap: wrap; }
+  .controls .slider { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfc7b8; }
+  .controls .slider input[type="range"] { width: 108px; }
+  .controls .slider input[type="color"] { width: 34px; height: 22px; padding: 0; border: 1px solid #3a3a3a; background: none; }
+  .controls .slider b { min-width: 36px; color: #f0d98a; font-weight: 600; }
+  .controls .rowbreak { flex-basis: 100%; height: 0; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Avatar frames — all 17 Titles</h1>
+    <p>Each frame with an avatar seated in its constant hole (face = footprint × 0.476), on the nav player-card
+       background and the game-over crest parchment. Use the size buttons for the real render sizes.</p>
+  </header>
+
+  <div class="controls">
+    <span>Footprint:</span>
+    <button data-size="80">80 (crest draw)</button>
+    <button data-size="100">100 (nav collapsed)</button>
+    <button data-size="118" class="active">118 (crest win)</button>
+    <button data-size="180">180 (nav expanded)</button>
+    <span class="rowbreak"></span>
+    <span>Crest glow —</span>
+    <label class="slider">aura blur <input type="range" min="0" max="24" step="1" value="4" data-var="--aura-blur" data-unit="px"><b></b></label>
+    <label class="slider">aura opacity <input type="range" min="0" max="1" step="0.01" value="1" data-var="--aura-a" data-unit=""><b></b></label>
+    <label class="slider">drop Y <input type="range" min="0" max="12" step="1" value="2" data-var="--drop-y" data-unit="px"><b></b></label>
+    <label class="slider">drop blur <input type="range" min="0" max="30" step="1" value="6" data-var="--drop-blur" data-unit="px"><b></b></label>
+    <label class="slider">drop opacity <input type="range" min="0" max="1" step="0.01" value="1" data-var="--drop-a" data-unit=""><b></b></label>
+    <label class="slider">color <input type="color" value="#000000" data-var="--glow-color"><b></b></label>
+  </div>
+
+  <section class="panel card">
+    <h2>Nav player card background</h2>
+    <p class="hint">SURFACE_800 (#211c17)</p>
+    <div class="grid" id="grid-card"></div>
+  </section>
+
+  <section class="panel crest">
+    <h2>Game-over crest (parchment)</h2>
+    <p class="hint">long-scroll.webp parchment</p>
+    <div class="grid" id="grid-crest"></div>
+  </section>
+
+<script>
+  const FRAMES = [
+    ["page", "Page"], ["squire", "Squire"], ["knight", "Knight"], ["cavalier", "Cavalier"],
+    ["marshal", "Marshal"], ["baron", "Baron"], ["viscount", "Viscount"], ["earl", "Earl"],
+    ["marquess", "Marquess"], ["duke", "Duke"], ["archduke", "Archduke"], ["prince", "Prince"],
+    ["crown-prince", "Crown Prince"], ["king", "King"], ["high-king", "High King"],
+    ["emperor", "Emperor"], ["immortal", "Immortal"],
+  ];
+  // A sample avatar to seat in every hole.
+  const AVATAR = "../src/assets/images/avatars/avatar-hero1.png";
+  const FRAME_DIR = "../src/assets/images/title-frames/";
+
+  function buildGrid(el) {
+    for (const [key, label] of FRAMES) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+
+      const frame = document.createElement("div");
+      frame.className = "frame";
+
+      const face = document.createElement("img");
+      face.className = "face";
+      face.src = AVATAR;
+      face.alt = "";
+
+      const ring = document.createElement("img");
+      ring.className = "ring";
+      ring.src = FRAME_DIR + key + "-frame.webp";
+      ring.alt = label + " frame";
+
+      frame.appendChild(face);
+      frame.appendChild(ring);
+
+      const lab = document.createElement("div");
+      lab.className = "label";
+      lab.textContent = label;
+
+      cell.appendChild(frame);
+      cell.appendChild(lab);
+      el.appendChild(cell);
+    }
+  }
+  buildGrid(document.getElementById("grid-card"));
+  buildGrid(document.getElementById("grid-crest"));
+
+  // Each button group (size, glow) toggles 'active' within its own group and
+  // sets its CSS var on :root.
+  function wireGroup(attr, cssVar, unit) {
+    const btns = document.querySelectorAll(`.controls button[${attr}]`);
+    for (const btn of btns) {
+      btn.addEventListener("click", () => {
+        btns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.documentElement.style.setProperty(cssVar, btn.getAttribute(attr) + unit);
+      });
+    }
+  }
+  wireGroup("data-size", "--s", "px");
+
+  // Glow sliders + color: each sets its CSS var on :root and shows its value.
+  for (const inp of document.querySelectorAll(".controls [data-var]")) {
+    const apply = () => {
+      const unit = inp.dataset.unit || "";
+      document.documentElement.style.setProperty(inp.dataset.var, inp.value + unit);
+      const out = inp.parentElement.querySelector("b");
+      if (out) out.textContent = inp.type === "color" ? inp.value : inp.value + unit;
+    };
+    inp.addEventListener("input", apply);
+    apply(); // initialise the readout
+  }
+</script>
+</body>
+</html>

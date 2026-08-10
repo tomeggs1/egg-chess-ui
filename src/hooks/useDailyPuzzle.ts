@@ -1,22 +1,62 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { fetchDailyPuzzle, submitPuzzleMove } from "../api/puzzles";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  fetchDailyHistory,
+  fetchDailyPuzzle,
+  fetchDailyStreak,
+  requestPuzzleHint,
+  submitPuzzleMove,
+} from "../api/puzzles";
 
 export const dailyPuzzleKeys = {
   today: ["dailyPuzzle", "today"] as const,
+  byDate: (date: string | null) => ["dailyPuzzle", "byDate", date] as const,
+  streak: ["dailyPuzzle", "streak"] as const,
+  history: ["dailyPuzzle", "history"] as const,
 };
 
-/** Today's daily puzzle (and the caller's progress, if authenticated). */
-export function useDailyPuzzle() {
+/**
+ * The daily puzzle for a given date (and the caller's progress, if
+ * authenticated). Pass `null` for today. Keeps the previous puzzle on screen
+ * while a newly-selected date loads, so navigating the history calendar doesn't
+ * flash the page's loading spinner.
+ */
+export function useDailyPuzzle(date: string | null = null) {
   return useQuery({
-    queryKey: dailyPuzzleKeys.today,
-    queryFn: fetchDailyPuzzle,
+    queryKey: dailyPuzzleKeys.byDate(date),
+    queryFn: () => fetchDailyPuzzle(date ?? undefined),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
 /** Submit one solver move; the server validates and reveals the next reply. */
-export function useSubmitPuzzleMove() {
+export function useSubmitPuzzleMove(date: string | null = null) {
   return useMutation({
-    mutationFn: (move: string) => submitPuzzleMove(move),
+    mutationFn: (move: string) => submitPuzzleMove(move, date ?? undefined),
+  });
+}
+
+/** Request a hint (the piece to move) for the current position. */
+export function useRequestPuzzleHint(date: string | null = null) {
+  return useMutation({
+    mutationFn: () => requestPuzzleHint(date ?? undefined),
+  });
+}
+
+/** The player's current daily-puzzle streak. Fetch only when it's relevant (e.g. solved). */
+export function useDailyStreak(enabled: boolean) {
+  return useQuery({
+    queryKey: dailyPuzzleKeys.streak,
+    queryFn: fetchDailyStreak,
+    enabled,
+  });
+}
+
+/** The player's daily results for a month range — for the History calendar. Lazy. */
+export function useDailyHistory(from: string, to: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...dailyPuzzleKeys.history, from, to],
+    queryFn: () => fetchDailyHistory(from, to),
+    enabled,
   });
 }

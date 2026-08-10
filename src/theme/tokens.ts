@@ -32,6 +32,18 @@ export const SURFACE_800 = "#211c17";
 export const SURFACE_700 = "#2c251e";
 /** Hover and pressed states. */
 export const SURFACE_600 = "#3a3128";
+/**
+ * A panel that wants noticing: SURFACE_800 carried 10% toward ACCENT_PRIMARY.
+ *
+ * For the surface, NOT another gilt border. Every GamePanel already has a gilt
+ * frame, so adding a border to emphasise one just draws a second gold line
+ * inside the first — it reads as a heavier frame rather than as a different
+ * state. Warming the fill separates cleanly against neighbouring panels.
+ *
+ * Used where a panel is asking for action rather than reporting: an unfinished
+ * game on the dashboard, a puzzle streak about to lapse.
+ */
+export const SURFACE_ATTENTION = "#322919";
 /** Aged bronze edging. Borders are BORDER_WIDTH (2px) in this theme, not 1px. */
 export const SURFACE_BORDER = "#4e4133";
 
@@ -55,6 +67,15 @@ export const ACCENT_COOL = "#7e93a8"; // 5.33:1
 export const ACCENT_AMBER = "#d98e2b";
 /** Moss, for advantage and positive values. */
 export const ACCENT_GREEN = "#6f9e4c";
+/**
+ * Interactive gem-blue — the clickable affordance for the daily-puzzle history
+ * calendar (hover, and the active/selected date). This is DELIBERATELY the
+ * reserved gem/brand blue (same tone as PLAQUE.lift and the crest gem, which the
+ * Gems currency also owns): chosen for this state rather than inventing a second
+ * blue. `_SOFT` is the same hue as a translucent fill for the hover wash.
+ */
+export const ACCENT_INTERACTIVE = "#1d4a92";
+export const ACCENT_INTERACTIVE_SOFT = "rgba(29, 74, 146, 0.22)";
 
 // --- Filled call-to-action buttons ------------------------------------------
 /** Primary filled button. Deeper than ACCENT_PRIMARY so light text is unnecessary. */
@@ -272,8 +293,7 @@ export const STONE_TEXTURE = new URL("../assets/images/boards/pebblestone/white1
 // could in principle be a `border-image`; it uses the same eight-piece path only
 // so GamePanel and GameDialog share one implementation.
 // ============================================================================
-const PANEL_ART = (n: string) =>
-  new URL(`../assets/images/panel-${n}.webp`, import.meta.url).href;
+const PANEL_ART = (n: string) => new URL(`../assets/images/panel-${n}.webp`, import.meta.url).href;
 
 export const PANEL_FRAME = {
   scale: 1,
@@ -284,7 +304,16 @@ export const PANEL_FRAME = {
   overlap: 2,
   nudge: { top: 0, right: 0, bottom: 0, left: 0 },
   /** Two corners sit a pixel shy of true; the other two are correct. */
-  cornerNudge: { tr: { x: 1 }, br: { y: 1 } },
+  // br is handled in the art now — the cutter seats that tile against its own
+  // bottom edge. A nudge there put the tile 1px OUTSIDE the panel box, and with
+  // overflow:visible that propagated a permanent scrollbar to any scrolling
+  // ancestor (the board explorer column).
+  cornerNudge: { tr: { x: 1 } },
+  /**
+   * The gilt turns diagonally ~7-8px in at every corner, so the surface has to
+   * be chamfered to match or it shows as a filled triangle outside the rule.
+   */
+  cornerCut: 8,
   corner: {
     tl: { w: 17, h: 19 },
     tr: { w: 17, h: 19 },
@@ -307,6 +336,332 @@ export const PANEL_FRAME = {
     left: PANEL_ART("left"),
     right: PANEL_ART("right"),
   },
+} as const;
+
+// ============================================================================
+// Buttons
+// ----------------------------------------------------------------------------
+// Cast metal: a sheen over a base colour, a lit top edge, and a press that
+// inverts the bevel rather than just darkening.
+//
+// `variant` is the ONLY colour input. The Button this replaces declared a
+// `type` prop that never reached its styling — the colour came from
+// `style.backgroundColor` — so every caller passed a raw hex and no two agreed.
+// Nothing here takes a colour.
+//
+// Text on `primary` is white at 4.77:1. TEXT_PRIMARY would be 3.96:1 and fail
+// AA at the 13px the theme sets, so do not "tidy" it to the parchment tone.
+// ============================================================================
+export const BUTTON = {
+  primary: {
+    bg: CTA_PRIMARY,
+    bgHover: "#a3821d",
+    bgActive: CTA_PRIMARY_DARK,
+    border: ACCENT_PRIMARY,
+    borderHover: ACCENT_BRIGHT,
+    text: MAIN_WHITE,
+  },
+  secondary: {
+    bg: SURFACE_600,
+    bgHover: "#463c30",
+    bgActive: "#2b241d",
+    border: SURFACE_BORDER,
+    borderHover: ACCENT_PRIMARY,
+    text: TEXT_PRIMARY, // 10.56:1
+  },
+  disabled: {
+    bg: SURFACE_800,
+    border: SURFACE_BORDER,
+    text: TEXT_MUTED, // 5.08:1
+  },
+  /**
+   * Destructive label colour. Tints the TEXT only — the fill stays the
+   * variant's, so a destructive action is marked rather than shouted.
+   *
+   * SECONDARY ONLY, and this is a hard constraint rather than a preference.
+   * Measured against every state:
+   *
+   *              secondary  hover  pressed | primary  hover
+   *   COLOR_ERROR     4.49   3.80     5.40 |    1.68   1.28
+   *   this            5.48   4.64     6.59 |    2.05   1.57
+   *
+   * No red is legible on the gilt fill — it is far too light. And COLOR_ERROR
+   * itself fails AA on secondary hover, hence this lightened tint of it rather
+   * than the semantic token.
+   */
+  dangerText: "#ff8a5c",
+  /** Translucent, so one overlay tints whatever base sits under it. */
+  sheen: "linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(0, 0, 0, 0.18) 100%)",
+  sheenHover: "linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(0, 0, 0, 0.10) 100%)",
+  /** Pressed drops the sheen and inverts the bevel — lit edge moves to the top inside. */
+  sheenActive: "linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0%, rgba(255, 255, 255, 0.06) 100%)",
+  shadowRest: "inset 0 1px 0 rgba(255, 235, 190, 0.16), 0 2px 6px rgba(0, 0, 0, 0.40)",
+  shadowHover: "inset 0 1px 0 rgba(255, 235, 190, 0.24), 0 4px 12px rgba(0, 0, 0, 0.45)",
+  shadowActive: "inset 0 2px 5px rgba(0, 0, 0, 0.55)",
+} as const;
+
+// ============================================================================
+// Button art
+// ----------------------------------------------------------------------------
+// Cast gilt and slate plaques, sliced from one source sheet. Four pieces per
+// state: two 31px ornamental caps and two 248px halves of the field.
+//
+// WHY TWO HALVES AND NOT ONE STRETCHED CENTRE. A single centre slice has to
+// stretch to fill, and on a typical button that is about 2.4x. Stretching
+// spreads the grain to roughly half its per-column variation; the caps never
+// stretch. A full-texture cap met a smoothed centre and the eye read the point
+// where the grain stopped as a seam — while the LEVELS matched to within a
+// level of 255, which is why several passes of matching them changed nothing.
+//
+// So each cap gets its own half laid down at 1:1 and they crossfade where they
+// meet. Nothing that touches a cap is ever stretched. Measured, both joins sit
+// at the same magnitude as the field's own strongest texture features, against
+// 3.9x the field for the stretched centre.
+//
+// 248px is the largest either half can be: the source tile carries an ornament
+// at its midpoint and both halves have to clear it. scripts/slice-button-sheet.py
+// measures that and fails the build if this grows past it.
+//
+// HOVER IS NOT PAINTED. Hover brightens the default art with a filter. The
+// sheet's hover row reads as a different button rather than this one lit, so it
+// is detected for row alignment and then discarded.
+// ============================================================================
+const BUTTON_SLICE = (variant: string, state: string, part: string) =>
+  new URL(`../assets/images/buttons/button-${variant}-${state}-${part}.webp`, import.meta.url).href;
+
+export type ButtonArtState = "default" | "pressed" | "disabled";
+
+const buttonArt = (variant: string, state: ButtonArtState) => ({
+  left: BUTTON_SLICE(variant, state, "left"),
+  right: BUTTON_SLICE(variant, state, "right"),
+  midLeft: BUTTON_SLICE(variant, state, "mid-left"),
+  midRight: BUTTON_SLICE(variant, state, "mid-right"),
+});
+
+export const BUTTON_FRAME = {
+  /** Source height of every slice. The rendered scale is height / this. */
+  source: 79,
+  /** Ornamental cap width, source px. */
+  cap: 31,
+  /** Each long half, source px. */
+  mid: 248,
+  /** Crossfade width where the halves meet, source px. */
+  fade: 48,
+  /** Label clearance from each end, source px. Just inside the cap. */
+  padX: 30,
+  /** Icon height, source px. */
+  icon: 30,
+  /**
+   * Label size, source px, so type and plaque scale together. Renders 13 / 16 /
+   * 20px at small / medium / large.
+   *
+   * Raised from 26 when capsRatio went to 0.8: shrinking the small capitals by
+   * a fifth takes size out of most of the word, and the label read smaller
+   * overall even though the initials had not moved. The two knobs pull against
+   * each other, so they want setting together.
+   */
+  fontSize: 30,
+  /** Narrowest the art reads at, source px — below this the caps crowd out. */
+  minWidth: 120,
+  /**
+   * Button height per MUI size. `medium` is 42px, matching what the theme's
+   * MuiButton already produced (20px line + 9px padding + 2px border, doubled),
+   * so swapping a call site to GameButton does not move the layout.
+   */
+  height: { small: 34, medium: 42, large: 52 },
+  /** Hover is the default art, lit. */
+  hover: "brightness(1.14) saturate(1.06)",
+  /**
+   * Disabled label. One colour for both variants, with a dark-only shadow — the
+   * light top edge of the normal text shadow reads as "raised" and fights the
+   * dead state. Measured, 2.88:1 on the gilt field and 4.41:1 on the slate:
+   * under AA, which WCAG exempts for inactive controls, and the shadow is doing
+   * real legibility work here rather than decoration.
+   */
+  disabledText: "#b18943",
+  disabledShadow: "0 1px 2px rgba(0, 0, 0, 0.7), 0 0 3px rgba(0, 0, 0, 0.5)",
+  /** Engraved, not embossed — a hairline of light above, dark below. */
+  textShadow: "0 1px rgba(255, 255, 255, 0.25), 0 -1px rgba(0, 0, 0, 0.35)",
+  /** Black on the gilt, parchment on the slate. */
+  label: { primary: "#000000", secondary: TEXT_PRIMARY },
+  /**
+   * PER-VARIANT, and not a style choice — it corrects an optical one.
+   *
+   * Light strokes on a dark field bloom outward; dark strokes on a bright field
+   * get eaten into by the surround. So the same nominal weight does not read as
+   * the same weight on the two plaques. Measured as glyph ink coverage of the
+   * label box, same string, same size:
+   *
+   *     primary 400   10.71%   0.79x the slate
+   *     primary 500   13.67%   1.01x
+   *     primary 600   15.06%   1.11x
+   *     primary 700   17.20%   1.27x
+   *     secondary 400 13.59%   reference
+   *
+   * At 400 the gilt carries 21% LESS ink than the slate beside it. 500 would be
+   * exact parity; 600 is deliberately a little over, because a primary should
+   * assert slightly more than its secondary rather than merely match it. 700
+   * closes up Cinzel's counters at this size.
+   *
+   * Both weights are already self-hosted in main.tsx. Changing these values to
+   * anything else means adding the matching @fontsource import.
+   */
+  weight: { primary: 600, secondary: 400 },
+  /**
+   * `capitalize`, not `uppercase` — this is what raises the first letter of
+   * each word above the rest.
+   *
+   * Cinzel is an inscriptional face and its LOWERCASE SLOTS HOLD SMALL
+   * CAPITALS, so once a label is title-cased the shape falls out of the font
+   * with no other property. Measured on "Play Now": the initial is 10px and
+   * the following letters 8.2px, a ratio of 1.21.
+   *
+   * Three alternatives were measured and rejected:
+   *
+   *   font-variant-caps: small-caps   1.43x — the browser synthesises rather
+   *                                   than using Cinzel's designed smalls, and
+   *                                   the contrast is too strong to read as
+   *                                   "slightly" raised
+   *   font-feature-settings "smcp"    1.21x — identical output, so it is a
+   *                                   no-op here and only adds noise
+   *   no transform at all             1.21x, but depends on how each call site
+   *                                   happens to case its label. "Flip board"
+   *                                   would raise only the F.
+   *
+   * `capitalize` normalises the casing first, so every word gets its initial
+   * regardless of what the caller wrote.
+   */
+  caps: "capitalize",
+  /**
+   * THE KNOB for how far the initial rises above the rest of its word.
+   *
+   * Nothing in CSS sizes only the small capitals, because their height is not a
+   * CSS property — it is drawn into Cinzel's lowercase glyphs, measured at 0.82
+   * of the cap height. So GameButton splits each word and sets this as a
+   * font-size multiplier on everything after the initial.
+   *
+   * The rendered ratio is 1 / (0.82 * capsRatio):
+   *
+   *     1.20   1.02x   almost flat
+   *     1.10   1.11x   subtle
+   *     1.00   1.22x   the font's own proportion  <- current
+   *     0.90   1.35x   pronounced
+   *     0.85   1.43x   matches synthesised small-caps
+   *
+   * Scaling REAL small capitals rather than shrinking full caps is what keeps
+   * the stroke weight right. Faux small caps — uppercase text scaled down —
+   * thin out against the initial, which is the usual reason they look cheap.
+   *
+   * Changing this changes label widths, and so does fontSize — the two pull
+   * against each other, and going 1.0 -> 0.8 while raising fontSize 26 -> 30
+   * moved every label by under 3px. The minWidth pins in the dialogs and on
+   * ProfilePage were measured at capsRatio 0.8 / fontSize 30. Re-measure if
+   * you move either one far.
+   */
+  capsRatio: 0.8,
+  art: {
+    primary: {
+      default: buttonArt("primary", "default"),
+      pressed: buttonArt("primary", "pressed"),
+      disabled: buttonArt("primary", "disabled"),
+    },
+    secondary: {
+      default: buttonArt("secondary", "default"),
+      pressed: buttonArt("secondary", "pressed"),
+      disabled: buttonArt("secondary", "disabled"),
+    },
+  },
+} as const;
+
+// ============================================================================
+// Segmented toggle
+// ----------------------------------------------------------------------------
+// GameToggle reuses the button plaques wholesale, so the only thing it needs of
+// its own is the join between segments.
+//
+// A SEAM, not a divider. Four treatments were rendered side by side: a gilt
+// rule competed with the selected fill and read as a line drawn on top; a bare
+// inset shadow was so faint that two unselected segments merged; a flat dark
+// groove worked but sat flat. This is the groove plus a lit edge on its near
+// side, which is how two cast pieces actually meet.
+// ============================================================================
+export const TOGGLE = {
+  /**
+   * A BACKGROUND LAYER, not a border — and that is the whole point.
+   *
+   * It was a `border-left` plus an inset box-shadow, and hover exposed the
+   * problem: the segment art lives on a ::before at `inset: 0`, which resolves
+   * against the PADDING box and therefore excludes the border. The hover filter
+   * brightened everything inside the segment and could not touch that 1px
+   * strip, so the seam stayed exactly as dark as before and read as a line
+   * appearing out of nowhere. Measured, the step across it grew from 31 to 35
+   * while its neighbour lifted.
+   *
+   * Painting it into the same layer as the art means the filter lifts it too,
+   * so the seam keeps its relationship to the field at rest and on hover. It
+   * also makes the lit edge visible at last: as an inset shadow it was painted
+   * with the element background and then covered by ::before.
+   *
+   * Groove then highlight, 1px each, in the first two pixels of the segment.
+   */
+  seam:
+    "linear-gradient(to right," +
+    " rgba(0, 0, 0, 0.6) 0 1px," +
+    " rgba(255, 235, 190, 0.16) 1px 2px," +
+    " transparent 2px)",
+  /**
+   * Icon size for a toggle whose segments carry only a glyph, in source px on
+   * the same 79px scale as BUTTON_FRAME.
+   *
+   * It nearly doubles the labelled 30 — with no words beside it the glyph IS
+   * the content, and at label size it read as a stray mark in a wide plaque.
+   *
+   * There is deliberately no padding here: BUTTON_FRAME.padX suits both modes.
+   * A tighter 14 was tried first, to make each segment about as wide as it is
+   * tall, and it crowded the glyphs against the seams. At the shared 30 they
+   * have room and the whole control keeps one padding value.
+   */
+  iconOnly: { icon: 52 },
+} as const;
+
+// ============================================================================
+// Shield checkbox
+// ----------------------------------------------------------------------------
+// A boolean drawn as a shield: gold rim and tick when set, bare slate when not.
+// Raster, cut from the mockup by scripts/cutout-shield.py.
+//
+// Sized by HEIGHT. The two states share one 52x62 canvas and are aligned on the
+// shield body inside it, because the set state carries a glow the unset one
+// does not — cut to their own bounds the shield would shift a few pixels every
+// time it was toggled. Sizing on width would undo that alignment.
+//
+// The source art is about 47x57. That covers these sizes at 2x and nothing
+// beyond; anything larger needs new art rather than upscaling.
+// ============================================================================
+const SHIELD_ART = (state: string) => new URL(`../assets/images/shield-${state}.webp`, import.meta.url).href;
+
+export const CHECK = {
+  art: { on: SHIELD_ART("on"), off: SHIELD_ART("off") },
+  /** Rendered shield height per tier. */
+  height: { small: 20, medium: 26 },
+  /** Label size per tier, to sit with the shield. */
+  fontSize: { small: 13, medium: 15 },
+  /** Gap between shield and label. */
+  gap: 10,
+  /**
+   * Set reads gilt, unset reads a step quieter.
+   *
+   * The mockup paired gold with PARCHMENT, which put the brighter label on the
+   * UNSET row — rendered side by side in the board panel, a switched-off
+   * setting shouted louder than a switched-on one. Fine for a two-named value
+   * like Rated/Casual, where neither state is an absence; wrong for a plain
+   * setting, and the settings are the majority.
+   *
+   * TEXT_SECONDARY rather than TEXT_MUTED for the off state: it is 8.23:1, so
+   * it stays comfortably legible, and the gold does the "active" signalling by
+   * hue rather than by leaving the other one hard to read.
+   */
+  label: { on: ACCENT_BRIGHT, off: TEXT_SECONDARY },
 } as const;
 
 // ============================================================================

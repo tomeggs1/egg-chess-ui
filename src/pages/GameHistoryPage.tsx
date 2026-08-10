@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
 import {
   Badge,
   Box,
-  Button as MuiButton,
   CircularProgress,
   Collapse,
   IconButton,
@@ -18,7 +16,8 @@ import { useAuth } from "../auth/AuthContext";
 import { useGameCatalog } from "../data/GameCatalogContext";
 import { useMyGameHistory, useMyGameHistorySummary } from "../hooks/useGameHistory";
 import { GameHistoryRow } from "../components/GameHistoryRow";
-import { Button } from "../components/Button";
+import { GameButton } from "../components/GameButton";
+import { GamePanel } from "../components/GamePanel";
 import WinsIcon from "../assets/images/green-trophy.png";
 import TotalGamesIcon from "../assets/images/gold-rook.png";
 import DrawsIcon from "../assets/images/gray-handshake.png";
@@ -26,15 +25,7 @@ import LossesIcon from "../assets/images/red-shield.png";
 import FilterIcon from "../assets/images/filter-large.webp";
 import HistoryEmblem from "../assets/images/history-large.webp";
 import type { GameHistoryFilters } from "../api/games";
-import {
-  ACCENT_PRIMARY,
-  SURFACE_700,
-  SURFACE_800,
-  SURFACE_BORDER,
-  TEXT_MUTED,
-  TEXT_PRIMARY,
-  TEXT_SECONDARY,
-} from "../constants";
+import { ACCENT_PRIMARY, SURFACE_700, SURFACE_800, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 
 // Dark styling for the filter fields + their dropdown menus (matches the
 // pattern used in StartGameDialog, since the app has no MUI dark theme).
@@ -89,7 +80,7 @@ function StatCard({ icon, label, value }: { icon: string; label: string; value?:
 }
 
 export default function GameHistoryPage() {
-  const { player, loading, isAuthenticated } = useAuth();
+  const { player } = useAuth();
   const { definitions } = useGameCatalog();
 
   // Filter controls. `opponentInput` is debounced into `opponent` so we don't
@@ -145,15 +136,10 @@ export default function GameHistoryPage() {
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError } = useMyGameHistory(filters);
   const { data: summary } = useMyGameHistorySummary(filters);
 
-  if (loading) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Typography sx={{ color: TEXT_SECONDARY }}>Loading…</Typography>
-      </Box>
-    );
-  }
-  if (!isAuthenticated || !player) {
-    return <Navigate to="/noauth" replace />;
+  // RequireAuth already held this route until the session resolved and
+  // redirected if there was none, so this only narrows `player` for TypeScript.
+  if (!player) {
+    return null;
   }
 
   const games = data?.pages.flatMap((p) => p.content) ?? [];
@@ -175,23 +161,16 @@ export default function GameHistoryPage() {
         </Typography>
       </Stack>
 
-      <Stack direction="row" sx={{ mb: "10px", mt: "10px", alignItems: "center", gap: "70px", flexWrap: "wrap" }}>
-        <StatCard icon={TotalGamesIcon} label="Total Games" value={summary?.total} />
-        <StatCard icon={WinsIcon} label="Wins" value={summary?.won} />
-        <StatCard icon={DrawsIcon} label="Draws" value={summary?.drawn} />
-        <StatCard icon={LossesIcon} label="Losses" value={summary?.lost} />
-      </Stack>
-
-      {/* Separator between the stats and the filters — a line that fades at both ends. */}
-      <Box
-        sx={{
-          height: "1px",
-          maxWidth: "700px",
-          my: 2,
-          border: 0,
-          background: `linear-gradient(to right, transparent, ${SURFACE_BORDER} 20%, ${SURFACE_BORDER} 90%, transparent)`,
-        }}
-      />
+      {/* The panel now separates the stats from the filters, so the faded rule
+          that used to sit under this row is gone. */}
+      <GamePanel inset={3} surface={SURFACE_800} sx={{ borderRadius: 0, my: 2, maxWidth: 700 }}>
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap" }}>
+          <StatCard icon={TotalGamesIcon} label="Total Games" value={summary?.total} />
+          <StatCard icon={WinsIcon} label="Wins" value={summary?.won} />
+          <StatCard icon={DrawsIcon} label="Draws" value={summary?.drawn} />
+          <StatCard icon={LossesIcon} label="Losses" value={summary?.lost} />
+        </Stack>
+      </GamePanel>
 
       {/* Filter controls: toggle the bar + clear when anything is set. */}
       <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: showFilters ? 2 : 3 }}>
@@ -221,21 +200,24 @@ export default function GameHistoryPage() {
         >
           {showFilters ? "Hide Filters" : "Filter Games"}
         </Typography>
+        {/* SMALL, because it is a utility hanging off the filter header rather
+            than an action in the page's flow — at medium it would outweigh the
+            "Filter Games" control it belongs to.
+
+            The cross earns its place: this appears and disappears with
+            activeFilterCount, so it is glanced for rather than read, and a
+            plain × is one of the shapes that survives 13px intact. */}
         {activeFilterCount > 0 && (
-          <MuiButton
-            onClick={clearFilters}
-            startIcon={<ClearRoundedIcon />}
-            size="small"
-            sx={{ color: TEXT_SECONDARY, textTransform: "none" }}
-          >
+          <GameButton size="small" variant="secondary" onClick={clearFilters}>
+            <ClearRoundedIcon />
             Clear filters
-          </MuiButton>
+          </GameButton>
         )}
       </Stack>
 
       {/* Filter bar */}
       <Collapse in={showFilters}>
-        <Stack direction="row" sx={{ gap: "10px", flexWrap: "wrap", mb: 3 }}>
+        <Stack direction="row" sx={{ gap: "10px", flexWrap: "wrap", marginBottom: 3 }}>
           <TextField
             select
             label="Result"
@@ -321,15 +303,24 @@ export default function GameHistoryPage() {
         </Stack>
       )}
 
+      {/* Medium, and secondary — so this page has no primary, which is right
+          for one you browse. Paging further is continuation, not a decision.
+
+          Pinned past "Load more" at 123px because the label drops to
+          "Loading…" at 108px, and this button is CENTRED: an unpinned one would
+          shrink about its midpoint and appear to twitch inward the moment you
+          click it. */}
       {hasNextPage && (
         <Box sx={{ display: "flex", justifyContent: "center", mt: 3 }}>
-          <Button
+          <GameButton
             id="load-more-games"
-            type="secondary"
-            label={isFetchingNextPage ? "Loading…" : "Load more"}
+            variant="secondary"
             onClick={() => fetchNextPage()}
-            isDisabled={isFetchingNextPage}
-          />
+            disabled={isFetchingNextPage}
+            sx={{ minWidth: 130 }}
+          >
+            {isFetchingNextPage ? "Loading…" : "Load more"}
+          </GameButton>
         </Box>
       )}
     </Box>

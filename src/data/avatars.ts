@@ -6,7 +6,7 @@
 import { ACCENTS } from "../constants";
 
 export interface AvatarPreset {
-  /** Persisted key; the image file stem (e.g. "knight-blue"). */
+  /** Persisted key; the image file stem (e.g. "avatar-knight1"). */
   key: string;
   /** Human-readable name for the picker. */
   label: string;
@@ -34,32 +34,21 @@ for (const [path, url] of Object.entries(images)) {
 // Declared key -> label. Keys must match a file stem in the avatars folder;
 // any without a matching image are dropped from AVATAR_PRESETS below.
 const AVATAR_LABELS: Record<string, string> = {
-  "knight-blue": "Knight",
-  "king-blue": "King",
-  "queen-blue": "Queen",
-  "rook-purple": "Rook",
-  "lion-purple": "Lion",
-  "griffin-blue": "Griffin",
-  "dogs-purple": "Dogs",
-  "emblem-purple": "Emblem",
-  "anchor-blue": "Anchor",
-  "compass-purple": "Compass",
-  "globe-blue": "Globe",
-  "lighthouse-blue": "Lighthouse",
-  "keyhole-blue": "Keyhole",
-  "wheel-purple": "Wheel",
-  "book-purple": "Book",
-  "torch-blue": "Torch",
-  "treasure-purple": "Treasure",
-  "triangle-eye-blue": "All-Seeing Eye",
-  "justice-purple": "Justice",
-  "sword-purple": "Sword",
-  "mace-blue": "Mace",
-  "hammer-purple": "Hammer",
-  "fist-blue": "Fist",
-  "fist2-blue": "Fist II",
-  "fist3-blue": "Fist III",
-  "guns-blue": "Guns",
+  "avatar-ghost": "Ghost",
+  "avatar-hero1": "Hero I",
+  "avatar-hero2": "Hero II",
+  "avatar-king1": "King I",
+  "avatar-king2": "King II",
+  "avatar-knight1": "Knight I",
+  "avatar-knight2": "Knight II",
+  "avatar-knight3": "Knight III",
+  "avatar-ranger1": "Ranger I",
+  "avatar-ranger2": "Ranger II",
+  "avatar-wizard1": "Wizard I",
+  "avatar-woman1": "Woman I",
+  "avatar-woman2": "Woman II",
+  "avatar-woman3": "Woman III",
+  "avatar-woman4": "Woman IV",
 };
 
 export const AVATAR_PRESETS: AvatarPreset[] = Object.entries(AVATAR_LABELS)

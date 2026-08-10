@@ -63,7 +63,7 @@ import VolumeUpRounded from "@mui/icons-material/VolumeUpRounded";
  *
  * GROUPED TEXT-FIELD ADORNMENTS STAY MATERIAL — decided, not pending.
  * The person / email / lock glyphs inside username, email and password inputs
- * (LoginDialog, SignUpDialog, ProfilePage) keep their Material imports. They are
+ * (LoginDialog, SignUpDialog, AccountPage) keep their Material imports. They are
  * form furniture at 20px inside an input, and — the actual reason — they appear
  * in GROUPS, so converting one leaves a mismatched set in the same form. A role
  * can therefore be live in the app and still be Material inside a field: `lock`

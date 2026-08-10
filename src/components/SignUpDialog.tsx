@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import {
   Alert,
   Autocomplete,
-  Button as MuiButton,
   IconButton,
   InputAdornment,
   Stack,
@@ -18,18 +17,16 @@ import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
 import AppLogo from "../assets/images/hp-chess-nav-logo.webp";
 import { register } from "../api/auth";
 import { ApiError } from "../api/client";
-import { Button } from "./Button";
+import { GameButton } from "./GameButton";
 import { GameDialog } from "./GameDialog";
 import { AvatarPicker } from "./AvatarPicker";
 import { COUNTRIES } from "../data/countries";
 import {
   APP_NAME,
-  CTA_SECONDARY,
   SURFACE_800,
   SURFACE_BORDER,
   TEXT_MUTED,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
 } from "../constants";
 
 type Status = "idle" | "submitting" | "success" | "error";
@@ -251,42 +248,45 @@ export default function SignUpDialog({ open, onClose }: SignUpDialogProps) {
             <AvatarPicker username={form.username} value={avatarKey} onChange={setAvatarKey} disabled={busy} />
 
             {message && (
-              <Alert
-                severity={status === "success" ? "success" : "error"}
-                variant="outlined"
-                sx={{
-                  color: TEXT_PRIMARY,
-                  borderColor: status === "success" ? "rgba(34, 197, 94, 0.5)" : "rgba(239, 68, 68, 0.5)",
-                  "& .MuiAlert-icon": { color: status === "success" ? "#22c55e" : "#ef4444" },
-                }}
-              >
+              <Alert severity={status === "success" ? "success" : "error"}>
                 {message}
               </Alert>
             )}
 
-            <Stack direction="row" sx={{ gap: "10px", justifyContent: "flex-end", mt: 0.5 }}>
-              <MuiButton
+            {/* Centred rather than right-aligned, matching the crest, title and
+                subtitle above and the single centred action in LoginDialog. The
+                two auth dialogs should close the same way.
+
+                ONE minWidth FOR BOTH, for two reasons at once. Each label
+                changes with state, and measured at this size the swings are
+                "Sign Up" 99px -> "Creating…" 120px and "Cancel" 91px ->
+                "Close" 78px, so unpinned both plaques would resize mid-submit.
+                Pinning them to a shared width also makes the pair symmetric,
+                which a centred pair wants and a right-aligned one does not. */}
+            <Stack direction="row" sx={{ gap: "10px", justifyContent: "center", mt: 0.5 }}>
+              {/* On success this is the ONLY button left, and the flow has
+                  finished rather than been abandoned — so it stops being a
+                  dismissal and becomes the terminal action, and takes the
+                  primary. Anywhere else, dismissal is never primary. */}
+              <GameButton
+                variant={status === "success" ? "primary" : "secondary"}
                 onClick={handleClose}
                 disabled={status === "submitting"}
-                sx={{
-                  textTransform: "none",
-                  fontWeight: 600,
-                  color: TEXT_SECONDARY,
-                  "&:hover": { color: TEXT_PRIMARY, backgroundColor: "rgba(255, 235, 190, 0.05)" },
-                }}
+                sx={{ minWidth: 130 }}
               >
                 {status === "success" ? "Close" : "Cancel"}
-              </MuiButton>
+              </GameButton>
               {status !== "success" && (
-                <Button
+                <GameButton
                   id="signup-submit"
-                  type="primary"
-                  isSubmit
+                  variant="primary"
+                  type="submit"
                   form={DIALOG_FORM_ID}
-                  isDisabled={status === "submitting"}
-                  label={status === "submitting" ? "Creating…" : "Sign Up"}
-                  style={{ backgroundColor: CTA_SECONDARY, padding: "10px 24px" }}
-                />
+                  disabled={status === "submitting"}
+                  sx={{ minWidth: 130 }}
+                >
+                  {status === "submitting" ? "Creating…" : "Sign Up"}
+                </GameButton>
               )}
             </Stack>
           </Stack>

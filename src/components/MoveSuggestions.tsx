@@ -1,12 +1,12 @@
 import { useState } from "react";
+import { GamePanel } from "./GamePanel";
+import { GameCheck } from "./GameCheck";
+import { GameToggle, type GameToggleOption } from "./GameToggle";
 import {
   Box,
   CircularProgress,
   Collapse,
   Stack,
-  Switch,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
@@ -14,11 +14,9 @@ import type { PieceColor } from "../data/pieceThemes";
 import type { ExplorerDb, ExplorerResult } from "../data/explorer";
 import { edgeColor } from "../board/edgeColor";
 import {
-  ACCENT_PRIMARY,
   COLOR_ERROR,
   COLOR_SUCCESS,
   SURFACE_BLACK,
-  SURFACE_BORDER,
   TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SECONDARY,
@@ -42,6 +40,12 @@ interface MoveSuggestionsProps {
   /** Click a row → play the move. */
   onPlayMove?: (uci: string) => void;
 }
+
+// Module scope so the array identity is stable across renders.
+const DB_OPTIONS: ReadonlyArray<GameToggleOption<ExplorerDb>> = [
+  { value: "masters", label: "Masters" },
+  { value: "lichess", label: "All Players" },
+];
 
 /** Below this many games a row is dimmed — the win% is statistical noise. */
 const VERY_LOW_SAMPLE = 50;
@@ -76,15 +80,17 @@ export function MoveSuggestions({
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <Box
+    <GamePanel
+      // The frame clears 17-19px; inset 3 stands in for the p:2.5 these
+      // panels used.
+      inset={3}
+      surface={SURFACE_BLACK}
       sx={{
         flexShrink: 0,
         width: { xs: "100%", md: 220 },
-        p: 2.5,
-        borderRadius: "16px",
-        backgroundColor: SURFACE_BLACK,
-        border: `1px solid ${SURFACE_BORDER}`,
         minWidth: "350px",
+        // Square, to match the gilt corner scrolls.
+        borderRadius: 0,
       }}
     >
       <Stack
@@ -113,51 +119,33 @@ export function MoveSuggestions({
       </Stack>
 
       <Collapse in={expanded}>
-        <Stack direction="row" sx={{ justifyContent: "space-between", mb: 1.5 }}>
-          <Stack direction="row" sx={{ justifyContent: "flex-end", mb: 1.5 }}>
-            <ToggleButtonGroup
-              value={db}
-              exclusive
-              size="small"
-              onChange={(_e, value: ExplorerDb | null) => {
-                if (value) onDbChange(value);
-              }}
-              sx={{
-                "& .MuiToggleButton-root": {
-                  color: TEXT_SECONDARY,
-                  textTransform: "none",
-                  px: 1.25,
-                  py: 0.25,
-                  fontSize: "0.72rem",
-                  borderColor: SURFACE_BORDER,
-                  "&.Mui-selected": {
-                    color: TEXT_PRIMARY,
-                    backgroundColor: ACCENT_PRIMARY,
-                    "&:hover": { backgroundColor: ACCENT_PRIMARY },
-                  },
-                },
-              }}
-            >
-              <ToggleButton value="masters">Masters</ToggleButton>
-              <ToggleButton value="lichess">All Players</ToggleButton>
-            </ToggleButtonGroup>
-          </Stack>
+        {/* The database selector and the arrows switch used to share one
+            space-between row. They no longer fit: the plaque toggle measures
+            208px at `small` against this panel's ~301px of content, and it
+            cannot shrink — its segments are nowrap, so it would overflow and
+            put a horizontal scrollbar on the column.
 
-          {/* Board arrows toggle */}
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-            <Typography variant="body2" sx={{ color: TEXT_SECONDARY }}>
-              Show arrows
-            </Typography>
-            <Switch
-              size="small"
-              checked={showArrows}
-              onChange={(e) => onToggleArrows(e.target.checked)}
-              sx={{
-                "& .MuiSwitch-switchBase.Mui-checked": { color: ACCENT_PRIMARY },
-                "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: ACCENT_PRIMARY },
-              }}
-            />
-          </Stack>
+            Stacking is the better grouping anyway. One picks which database the
+            stats come from; the other draws arrows on the board. They were only
+            ever on the same line to save space. */}
+        <Stack direction="row" sx={{ mb: 1.5 }}>
+          <GameToggle
+            size="small"
+            aria-label="Statistics database"
+            options={DB_OPTIONS}
+            value={db}
+            onChange={onDbChange}
+          />
+        </Stack>
+
+        {/* One control rather than a caption pushed away from its switch —
+            "Show arrows" names the setting, so it belongs to the shield. The
+            same shape as Show Coordinates in the Settings panel below, and at
+            the same size: the two are the same kind of thing and sit in the
+            same column, so they should not differ because the toggle directly
+            above this one happens to be small. */}
+        <Stack direction="row" sx={{ mb: 1.5 }}>
+          <GameCheck checked={showArrows} onChange={onToggleArrows} label="Show arrows" />
         </Stack>
 
         {!available ? (
@@ -307,7 +295,7 @@ export function MoveSuggestions({
           </Stack>
         )}
       </Collapse>
-    </Box>
+    </GamePanel>
   );
 }
 

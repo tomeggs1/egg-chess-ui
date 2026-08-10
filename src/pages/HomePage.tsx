@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { Box, Stack, Typography } from "@mui/material";
 import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
-import { Button } from "../components/Button";
+import { GameButton } from "../components/GameButton";
+import { SmallIcon } from "../components/SmallIcon";
 import AppLogo from "../assets/images/HPChessLogo.png";
 import {
   ACCENT_BRIGHT,
@@ -209,10 +210,19 @@ export default function HomePage() {
           </Stack>
 
           <Stack direction="row" sx={{ gap: "12px", mt: 4, flexWrap: "wrap", justifyContent: "center" }}>
-            <Button
+            {/* Playing is what the page is for, so it takes the one primary.
+                Puzzles is the alternative, not a second call to action — it was
+                already the quieter of the two, styled transparent against the
+                other's fill, even though both declared type="primary". That prop
+                never reached the old Button's styling.
+
+                Both carry their nav crest: these are the page's hero actions and
+                each mirrors a nav destination, so the icon ties the two together
+                rather than merely decorating a label. */}
+            <GameButton
               id="home-play"
-              type="primary"
-              label="Play now"
+              size="large"
+              variant="primary"
               onClick={() => {
                 if (!isAuthenticated) {
                   navigate("/noauth", { state: { message: "You must be logged in to play against another user." } });
@@ -220,15 +230,19 @@ export default function HomePage() {
                 }
                 setStartGameOpen(true);
               }}
-              style={{ backgroundColor: ACCENT_PRIMARY, color: "#1a1510", padding: "12px 28px" }}
-            />
-            <Button
+            >
+              <SmallIcon name="play" />
+              Play Now
+            </GameButton>
+            <GameButton
               id="home-puzzles"
-              type="primary"
-              label="Solve puzzles"
+              size="large"
+              variant="secondary"
               onClick={() => navigate("/puzzles")}
-              style={{ backgroundColor: "transparent", color: ACCENT_BRIGHT, padding: "12px 28px" }}
-            />
+            >
+              <SmallIcon name="puzzle" />
+              Solve Puzzles
+            </GameButton>
           </Stack>
         </Stack>
 
@@ -249,8 +263,8 @@ export default function HomePage() {
                 // edge; this is the extra breathing room, matching the p:3 the
                 // bordered card used.
                 inset={6}
+                surface={SURFACE_800}
                 sx={{
-                  backgroundColor: SURFACE_800,
                   // Square: the gilt corner scrolls are square, so a radius
                   // would pull the surface away from them and show the page
                   // through the gap.

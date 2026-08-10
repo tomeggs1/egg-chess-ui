@@ -1,6 +1,6 @@
 import { Box } from "@mui/material";
 import { keyframes } from "@emotion/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePieceTheme } from "../pieces/PieceThemeContext";
 import { pieceSrc } from "../data/pieceAssets";
 import { pieceHeightRatio, type PieceColor } from "../data/pieceThemes";
@@ -32,6 +32,12 @@ interface BoardProps {
   showCoordinates?: boolean;
   /** Max size of a single square in px (board caps at 8×). Squares shrink below this on narrow screens. */
   maxSquareSize?: number;
+  /**
+   * Stone border thickness in px. Defaults to FRAME_PAD, which is tuned for a
+   * full-size board; pass a smaller value when rendering a small diagram, or the
+   * border dominates it. The corner radius scales with it.
+   */
+  framePad?: number;
   /** The currently selected square (highlighted), or null. */
   selectedSquare?: { file: number; rank: number } | null;
   /** The king square to flag as in check, or null. */
@@ -51,6 +57,10 @@ interface BoardProps {
   moveTargets?: MoveTarget[];
   /** Called with the clicked square. Presence makes squares interactive. */
   onSquareClick?: (file: number, rank: number) => void;
+  /** Which occupied squares a drag may start from. Defaults to any piece —
+   *  pass the caller's "is this mine, is it my turn" rule so players can't lift
+   *  pieces they aren't allowed to move (it would only snap back). */
+  canDragFrom?: (file: number, rank: number) => boolean;
   /** Pieces with stable ids — enables smooth square-to-square animation. Falls
    *  back to parsing `position` (no animation) when omitted. */
   pieces?: PlacedPiece[];
@@ -86,7 +96,13 @@ const SQUARE_CANVAS_FILL_PCT = 96;
 // Deliberately low-chroma so it doesn't fight any board theme (grass/sand,
 // slate, green) — but WARM rather than the cool grey it used to be, which was
 // the one cool element left on an otherwise warm-stone page.
-const FRAME_PAD = 16; // px of stone border around the playfield
+// px of stone border around the playfield, at full size. Overridable, because it is a
+// FIXED number rather than a share of the board: at the ~23px squares the Academy's
+// theme tooltips use, a 16px border is 9% of the board on every side instead of the 2.5%
+// it is on a 640px board, and the diagram reads as a frame with a board inside it.
+const FRAME_PAD = 16;
+/** Corner radius at the default FRAME_PAD; scaled with it so a small board is not blobby. */
+const FRAME_RADIUS = 16;
 // Diagonal bevel: lit stone at the top-left → shadowed at the bottom-right.
 const STONE_FRAME_BG = "linear-gradient(150deg, #6f665a 0%, #554d43 52%, #3f3830 100%)";
 const FRAME_SHADOW = [
@@ -95,6 +111,16 @@ const FRAME_SHADOW = [
   "0 0 0 1px rgba(0,0,0,0.55)", // crisp outer edge so it reads on a dark page
   "0 16px 34px rgba(0,0,0,0.5)", // grounding drop shadow
 ].join(", ");
+// Pointer travel (px) before a press turns from a click into a drag. Below it,
+// the gesture stays a click so a slightly-shaky tap still selects.
+const DRAG_THRESHOLD_PX = 5;
+// The lifted piece grows a touch and casts a longer shadow while in hand.
+const DRAG_SCALE = 1.08;
+// How long a dropped piece may sit on its destination before the position has
+// caught up. Only reached when no position update arrives at all — e.g. the
+// server rejected the move and the placement came back byte-identical, leaving
+// nothing to re-render off. Long enough to cover a normal round trip.
+const DROP_PIN_TIMEOUT_MS = 2000;
 const GRID_RING = [
   "0 0 0 3px #37312a", // dark stone trim ring (warm, matching the frame)
   "0 0 0 4px rgba(0,0,0,0.5)", // thin dark line just outside the trim
@@ -102,16 +128,21 @@ const GRID_RING = [
 ].join(", ");
 
 /**
- * A read-only, presentational chess board. Given a position and orientation it
- * renders an 8×8 grid and the pieces (using the active piece theme). It knows
- * nothing about turns, move legality, or where the position came from —
- * interaction and rules layer on top of this later.
+ * A presentational chess board. Given a position and orientation it renders an
+ * 8×8 grid and the pieces (using the active piece theme). It knows nothing about
+ * turns, move legality, or where the position came from — rules layer on top.
+ *
+ * Input is reported purely as onSquareClick(file, rank). Both supported gestures
+ * reduce to it: click a piece then click a destination, or drag the piece to the
+ * destination (which fires the same origin-then-destination pair). Callers need
+ * only the one handler to get both.
  */
 export function Board({
   position = STANDARD_START,
   orientation = "white",
   showCoordinates = true,
   maxSquareSize = 80,
+  framePad = FRAME_PAD,
   selectedSquare = null,
   checkSquare = null,
   hintMove = null,
@@ -121,6 +152,7 @@ export function Board({
   checkBeams = [],
   moveTargets,
   onSquareClick,
+  canDragFrom,
   pieces,
 }: BoardProps) {
   const { theme } = usePieceTheme();
@@ -150,14 +182,209 @@ export function Board({
   const bottomRank = ranks[7];
   const firstFile = files[0];
 
+  // ── Drag to move ────────────────────────────────────────────────────────
+  // Click-to-move is the baseline and is untouched. Dragging layers on top by
+  // synthesizing the SAME two onSquareClick calls the click path makes — the
+  // origin on drag start, the destination on drop — so legality, promotion,
+  // castling and en passant behave identically whichever input is used.
+  //
+  // Pointer events (not HTML5 drag-and-drop) so mouse, touch and pen share one
+  // path, and pointer capture keeps the drag alive outside the board.
+  const playfieldRef = useRef<HTMLDivElement | null>(null);
+  // Live drag bookkeeping lives in a ref: following the pointer must not
+  // re-render 64 cells per frame, so the lifted piece is transformed
+  // imperatively. React state only carries what styling depends on (below).
+  const dragRef = useRef<{
+    pointerId: number;
+    from: { file: number; rank: number };
+    /** Id of the piece being lifted, when the caller supplies stable ids. */
+    pieceId?: string;
+    startX: number;
+    startY: number;
+    /** Whether this square is even allowed to be lifted. */
+    canDrag: boolean;
+    /** Set once the pointer passes the threshold — a click until then. */
+    active: boolean;
+  } | null>(null);
+  // The square being dragged from, or null. Changes once per drag, so the
+  // re-render it triggers is cheap.
+  const [dragFrom, setDragFrom] = useState<{ file: number; rank: number } | null>(null);
+  // A piece released onto `to` whose move the position hasn't applied yet.
+  //
+  // Callers that commit through a server (the live game) don't update the
+  // position until the response lands. Without this the piece would spring back
+  // to `from` on release and only slide to `to` a beat later. Instead it is held
+  // where it was dropped, so when the position catches up the slot is already
+  // there and the piece never visibly moves at all.
+  //
+  // Held declaratively (not as an inline style like the live drag) because it
+  // changes at most twice per move: the pin must be released in the SAME commit
+  // that moves the slot, which only React can guarantee.
+  const [pinnedDrop, setPinnedDrop] = useState<{
+    pieceId: string;
+    from: { file: number; rank: number };
+    to: { file: number; rank: number };
+  } | null>(null);
+
+  const pieceAt = (file: number, rank: number) => pieceList.find((p) => p.file === file && p.rank === rank);
+
+  const isDraggable = (file: number, rank: number) =>
+    onSquareClick != null && pieceAt(file, rank) != null && (canDragFrom?.(file, rank) ?? true);
+
+  // Let go of a pinned piece once the position has moved it (the pin becomes
+  // redundant, and that render is visually identical), or if nothing ever
+  // arrives to move it.
+  useEffect(() => {
+    if (!pinnedDrop) return;
+    const piece = pieceList.find((p) => p.id === pinnedDrop.pieceId);
+    if (!piece || piece.file !== pinnedDrop.from.file || piece.rank !== pinnedDrop.from.rank) {
+      setPinnedDrop(null);
+      return;
+    }
+    const t = window.setTimeout(() => setPinnedDrop(null), DROP_PIN_TIMEOUT_MS);
+    return () => window.clearTimeout(t);
+  }, [pinnedDrop, pieceList]);
+
+  /** Client coords → board square, or null when outside the playfield. */
+  const squareAt = (clientX: number, clientY: number) => {
+    const rect = playfieldRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const col = Math.floor(((clientX - rect.left) / rect.width) * 8);
+    const row = Math.floor(((clientY - rect.top) / rect.height) * 8);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+    // files/ranks already encode orientation, so this reads out board coords.
+    return { file: files[col], rank: ranks[row] };
+  };
+
+  // A single ring element parked over whichever square the pointer is over
+  // during a drag. Moved imperatively (like the lifted piece) so tracking the
+  // pointer costs no re-renders.
+  //
+  // Shown only over squares the piece may actually land on — ringing every
+  // square the pointer crossed implied any of them was a valid drop.
+  const hoverRingRef = useRef<HTMLDivElement | null>(null);
+  const placeHoverRing = (sq: { file: number; rank: number } | null) => {
+    const el = hoverRingRef.current;
+    if (!el) return;
+    if (!sq || !targetKind.has(`${sq.file},${sq.rank}`)) {
+      el.style.opacity = "0";
+      return;
+    }
+    const col = orientation === "white" ? sq.file : 7 - sq.file;
+    const row = orientation === "white" ? 7 - sq.rank : sq.rank;
+    el.style.left = `${col * 12.5}%`;
+    el.style.top = `${row * 12.5}%`;
+    el.style.opacity = "1";
+  };
+
+  /** The lifted piece's slot element, found by the marker it renders with. */
+  const dragNode = (from: { file: number; rank: number }) =>
+    playfieldRef.current?.querySelector<HTMLElement>(`[data-drag-slot="${from.file},${from.rank}"]`) ?? null;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onSquareClick) return;
+    // Primary button only (mouse). Touch/pen report button 0 as well.
+    if (e.button !== 0) return;
+    const sq = squareAt(e.clientX, e.clientY);
+    if (!sq) return;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      from: sq,
+      pieceId: pieceAt(sq.file, sq.rank)?.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      canDrag: isDraggable(sq.file, sq.rank),
+      active: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId || !d.canDrag) return;
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_THRESHOLD_PX) return;
+      d.active = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      // Only one piece can be held at a time; a new lift retires any previous
+      // pin (which will have been a stale position we no longer need to cover).
+      setPinnedDrop(null);
+      // Select the origin so the highlight and legal-move dots are visible for
+      // the duration of the drag. Skipped when it's already selected, because
+      // callers treat a repeat click on the selection as "deselect".
+      if (!(selectedSquare?.file === d.from.file && selectedSquare?.rank === d.from.rank)) {
+        onSquareClick?.(d.from.file, d.from.rank);
+      }
+      setDragFrom(d.from);
+    }
+    // Offset dragging (the piece keeps the grab point) rather than snapping its
+    // center to the cursor — steadier for the tall pieces that stand on a square.
+    const node = dragNode(d.from);
+    if (node) {
+      node.style.transform = `translate(${e.clientX - d.startX}px, ${e.clientY - d.startY}px) scale(${DRAG_SCALE})`;
+    }
+    // Ring the square this would land on, so the drop point is never a guess.
+    placeHoverRing(squareAt(e.clientX, e.clientY));
+  };
+
+  /** Drop the piece back into its slot; the position update then animates it. */
+  const releaseDrag = (from: { file: number; rank: number }) => {
+    const node = dragNode(from);
+    if (node) node.style.transform = "";
+    placeHoverRing(null);
+    setDragFrom(null);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+
+    if (d.active) {
+      releaseDrag(d.from);
+      const to = squareAt(e.clientX, e.clientY);
+      // Off-board or back onto the origin: keep the selection and let it snap
+      // home — the player changed their mind, they didn't make a move.
+      if (to && !(to.file === d.from.file && to.rank === d.from.rank)) {
+        // Hold the piece where it was dropped until the position applies the
+        // move, so it never springs back to the origin first.
+        //
+        // ONLY for a legal destination. Pinning an illegal drop would park the
+        // piece on a square it never moved to until the timeout expired — the
+        // move gets refused, so the piece must return immediately instead.
+        // moveTargets is the caller's own legality answer for the dragged piece
+        // (it selected on drag start), and an absent one means "don't pin".
+        const legal = targetKind.has(`${to.file},${to.rank}`);
+        // Set before the callback: callers that update synchronously move the
+        // piece in this same batch, and the pin still suppresses the slide.
+        if (legal && d.pieceId != null) setPinnedDrop({ pieceId: d.pieceId, from: d.from, to });
+        onSquareClick?.(to.file, to.rank);
+      }
+      return;
+    }
+    // Never became a drag → an ordinary click, as long as it ended where it began.
+    const sq = squareAt(e.clientX, e.clientY);
+    if (sq && sq.file === d.from.file && sq.rank === d.from.rank) onSquareClick?.(sq.file, sq.rank);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (d.active) releaseDrag(d.from);
+  };
+
+  // Shared by the frame and the two layers stacked on it, so a shrunken frame does
+  // not show square-cornered overlays over rounded stone.
+  const frameRadius = Math.round((FRAME_RADIUS * framePad) / FRAME_PAD);
+
   return (
     <Box
       sx={{
         position: "relative",
         width: "100%",
-        maxWidth: maxSquareSize * 8 + FRAME_PAD * 2,
-        p: `${FRAME_PAD}px`,
-        borderRadius: "16px",
+        maxWidth: maxSquareSize * 8 + framePad * 2,
+        p: `${framePad}px`,
+        borderRadius: `${frameRadius}px`,
         background: STONE_FRAME_BG,
         boxShadow: FRAME_SHADOW,
         userSelect: "none",
@@ -166,7 +393,7 @@ export function Board({
           content: '""',
           position: "absolute",
           inset: 0,
-          borderRadius: "16px",
+          borderRadius: `${frameRadius}px`,
           backgroundImage: NOISE,
           backgroundSize: "160px 160px",
           opacity: 0.1,
@@ -184,7 +411,7 @@ export function Board({
         sx={{
           position: "absolute",
           inset: 0,
-          borderRadius: "16px",
+          borderRadius: `${frameRadius}px`,
           background: outcomeAccent ?? "transparent",
           opacity: outcomeAccent ? 1 : 0,
           transition: "opacity 0.8s ease",
@@ -192,13 +419,20 @@ export function Board({
         }}
       />
       <Box
+        ref={playfieldRef}
+        onPointerDown={onSquareClick ? handlePointerDown : undefined}
+        onPointerMove={onSquareClick ? handlePointerMove : undefined}
+        onPointerUp={onSquareClick ? handlePointerUp : undefined}
+        onPointerCancel={onSquareClick ? handlePointerCancel : undefined}
         sx={{
           position: "relative",
           zIndex: 1,
           width: "100%",
           aspectRatio: "1 / 1",
           borderRadius: "4px",
-          overflow: "hidden",
+          // A dragged piece leaves its cell; without this it'd be clipped at
+          // the board edge mid-drag.
+          overflow: dragFrom ? "visible" : "hidden",
           boxShadow: GRID_RING,
         }}
       >
@@ -232,13 +466,19 @@ export function Board({
                 (lastMove?.from.file === file && lastMove?.from.rank === rank) ||
                 (lastMove?.to.file === file && lastMove?.to.rank === rank);
               const kind = targetKind.get(`${file},${rank}`);
+              const canLift = isDraggable(file, rank);
               return (
                 <Box
                   key={`${file},${rank}`}
-                  onClick={onSquareClick ? () => onSquareClick(file, rank) : undefined}
                   sx={{
                     position: "relative",
-                    cursor: onSquareClick ? "pointer" : "default",
+                    // Clicks are handled by the playfield's pointer handlers (one
+                    // code path for click and drag), so cells only style the cursor.
+                    cursor: dragFrom ? "grabbing" : canLift ? "grab" : onSquareClick ? "pointer" : "default",
+                    // Suppress the browser's own touch gestures only on squares a
+                    // drag can start from, so swipes over the rest of the board
+                    // still scroll the page.
+                    touchAction: canLift ? "none" : undefined,
                     // Solid color is always the fallback (also the Classic look base).
                     backgroundColor: isLight ? squares.light : squares.dark,
                     // CSS sheen only; image tiles render as a rotated child layer below.
@@ -476,6 +716,29 @@ export function Board({
         {boardTheme.seams && <BoardSeams />}
         {decals.length > 0 && <BoardDecals decals={decals} />}
 
+        {/* Drop target ring — follows the pointer during a drag (hidden otherwise).
+            Above the tiles, below the pieces. */}
+        {onSquareClick && (
+          <Box
+            ref={hoverRingRef}
+            aria-hidden
+            sx={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: "12.5%",
+              height: "12.5%",
+              opacity: 0,
+              zIndex: 2,
+              pointerEvents: "none",
+              // A white ring reads against every board theme; the gold selection
+              // ring already marks the origin, so this stays neutral.
+              boxShadow: "inset 0 0 0 3px rgba(255,255,255,0.85), inset 0 0 0 4px rgba(0,0,0,0.35)",
+              transition: "opacity 0.1s ease",
+            }}
+          />
+        )}
+
         {/* Layer 3 — pieces (above the selection highlight, which can lift a cell to z-index 2).
             Each piece is an absolutely-positioned slot keyed by its stable id, so moving a piece
             just changes its left/top and CSS transitions it across the board. */}
@@ -484,16 +747,42 @@ export function Board({
             // Board coords → screen slot (depends on orientation).
             const screenCol = orientation === "white" ? piece.file : 7 - piece.file;
             const screenRow = orientation === "white" ? 7 - piece.rank : piece.rank;
+            const isDragging = dragFrom?.file === piece.file && dragFrom?.rank === piece.rank;
+            // A dropped piece awaiting its position update. The offset is held
+            // only while the piece is still recorded at the origin: the moment
+            // the position moves it, this goes false in the same commit that
+            // moves the slot, so the two cancel and nothing visibly shifts.
+            const isPinned = pinnedDrop != null && piece.id === pinnedDrop.pieceId;
+            const holdAtDrop =
+              isPinned && piece.file === pinnedDrop.from.file && piece.rank === pinnedDrop.from.rank;
+            // Slots are exactly one square wide, so a whole-square offset is a
+            // plain 100%-per-square translate — no pixel math, resize-proof.
+            const dropShift = holdAtDrop
+              ? {
+                  x: (orientation === "white" ? 1 : -1) * (pinnedDrop.to.file - pinnedDrop.from.file),
+                  y: (orientation === "white" ? -1 : 1) * (pinnedDrop.to.rank - pinnedDrop.from.rank),
+                }
+              : null;
             return (
               <Box
                 key={piece.id ?? `${piece.file},${piece.rank}`}
+                // Marker the drag handlers use to find this slot and transform it
+                // directly, instead of re-rendering the board on every pointer move.
+                data-drag-slot={`${piece.file},${piece.rank}`}
                 sx={{
                   position: "absolute",
                   left: `${screenCol * 12.5}%`,
                   top: `${screenRow * 12.5}%`,
                   width: "12.5%",
                   height: "12.5%",
-                  transition: "left 0.4s ease, top 0.4s ease",
+                  // The lifted piece must track the pointer with no easing, and
+                  // sit above every other piece it passes over. A pinned piece
+                  // keeps easing off too: the slide it would otherwise animate
+                  // is the origin→destination hop the pin exists to hide.
+                  transition: isDragging || isPinned ? "none" : "left 0.4s ease, top 0.4s ease",
+                  ...(dropShift && { transform: `translate(${dropShift.x * 100}%, ${dropShift.y * 100}%)` }),
+                  ...(isDragging && { filter: "drop-shadow(0 10px 10px rgba(0,0,0,0.45))" }),
+                  ...((isDragging || holdAtDrop) && { zIndex: 1 }),
                 }}
               >
                 <Box

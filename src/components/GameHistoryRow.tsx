@@ -135,6 +135,9 @@ export function GameHistoryRow({ game, perspective }: GameHistoryRowProps) {
     <Box
       component={RouterLink}
       to={`/game/${game.id}`}
+      // History rows are finished games — tell the nav not to auto-collapse the
+      // rail (see NavBar). Avoids the collapse-then-expand flicker on arrival.
+      state={{ skipNavCollapse: true }}
       sx={{
         position: "relative",
         overflow: "hidden",
@@ -246,7 +249,7 @@ export function GameHistoryRow({ game, perspective }: GameHistoryRowProps) {
       </Stack>
 
       <Stack direction="row" sx={{ alignItems: "center", gap: "10px", flexShrink: 0, width: "200px" }}>
-        <PlayerAvatar username={opponentName} avatarKey={opponentAvatar} size={45} />
+        <PlayerAvatar username={opponentName} avatarKey={opponentAvatar} size={45} rim />
         <Stack direction="column" sx={{ alignItems: "flex-start", gap: 0 }}>
           <Typography sx={{ color: TEXT_PRIMARY, fontSize: "14px" }} noWrap>
             {opponentName}

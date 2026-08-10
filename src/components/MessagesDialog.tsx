@@ -97,6 +97,7 @@ function ConversationList({ onOpen }: { onOpen: (c: ConversationResponse) => voi
             username={c.otherParticipant?.username ?? "?"}
             avatarKey={c.otherParticipant?.avatarKey}
             size={40}
+            rim
           />
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography noWrap sx={{ color: TEXT_PRIMARY, fontWeight: 600 }}>
@@ -161,7 +162,7 @@ function NewConversation({ onStarted }: { onStarted: (c: ConversationResponse) =
             "&:hover": { backgroundColor: "rgba(255, 235, 190, 0.04)" },
           }}
         >
-          <PlayerBadge username={friend.username} avatarKey={friend.avatarKey} rating={friend.rating} />
+          <PlayerBadge username={friend.username} avatarKey={friend.avatarKey} rating={friend.rating} rim />
         </Box>
       ))}
     </Stack>

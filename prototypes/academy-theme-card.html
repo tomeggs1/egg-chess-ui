@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Academy theme card — border and parchment treatments</title>
+<style>
+  /* ---------------------------------------------------------------------------
+     Tokens, copied from src/theme/tokens.ts so this file stands alone.
+     --------------------------------------------------------------------------- */
+  :root {
+    --gold: #c9a227;          /* ACCENT_PRIMARY */
+    --gold-bright: #e0bf6a;   /* ACCENT_BRIGHT */
+    --gold-deep: #8c6f18;     /* CTA_PRIMARY */
+    --rim: 224 191 106;       /* ACCENT_BRIGHT as bare channels */
+    --black: #0e0c0a;         /* SURFACE_BLACK */
+    --s900: #16130f;          /* SURFACE_900 */
+    --s800: #211c17;          /* SURFACE_800 */
+    --border: #4e4133;        /* SURFACE_BORDER */
+    --text: #f2e9d8;          /* TEXT_PRIMARY */
+    --text2: #c3b39a;         /* TEXT_SECONDARY */
+    --muted: #9a8b74;         /* TEXT_MUTED */
+
+    /* ------------------------------------------------------------------------
+       Parchment. MEASURED, not guessed: parchment.png means rgb(153,119,72) —
+       a mid-tone, not a cream. Against the bare sheet:
+
+         near-black #14100a  4.59:1     secondary #4a3722  2.73:1  FAILS
+         ACCENT_PRIMARY      1.71:1     FAILS at every wash level
+
+       Two consequences, both load-bearing:
+         1. NO GOLD on parchment. Not text, not the progress bar, not the seal
+            rim. Gold peaks at 2.3:1 on the lightest wash tried.
+         2. The sheet needs a cream wash, or there is no room for a text
+            hierarchy — both ink tones have to be near-black to clear 4.5:1.
+            At 35% the pair is 7.58 / 4.51.
+       --wash is the knob; see the control strip.
+       ------------------------------------------------------------------------ */
+    --wash: 0.2;
+    --cream: 246 235 214;
+    --ink:  #14100a;
+    --ink2: #4a3722;
+    --ink-rule: #6b5133;
+
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    /* The real page background: pebblestone under a near-black wash. */
+    background-color: #221f1a;
+    background-image:
+      linear-gradient(rgba(14, 12, 10, 0.86), rgba(14, 12, 10, 0.92)),
+      url("../src/assets/images/boards/pebblestone/white1.png");
+    background-size: auto, 260px 260px;
+    background-repeat: no-repeat, repeat;
+    background-attachment: fixed, fixed;
+  }
+  header { padding: 20px 28px 6px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0 0 4px; color: var(--muted); font-size: 13px; max-width: 940px; }
+  header code { color: var(--gold-bright); }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 12px 28px; position: sticky; top: 0; z-index: 5;
+    background: #141210; border-bottom: 1px solid #2a2a2a;
+  }
+  .controls span { color: var(--muted); font-size: 13px; margin-right: 2px; }
+  .controls .rowbreak { flex-basis: 100%; height: 0; }
+  button {
+    font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 6px;
+    border: 1px solid #3a3a3a; background: #201c18; color: var(--text); cursor: pointer;
+  }
+  button.active { border-color: var(--gold); color: var(--gold-bright); background: #2a2418; }
+
+  section { padding: 8px 28px 34px; }
+  section > h2 {
+    font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--gold); margin: 26px 0 4px;
+  }
+  section > p.note { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; max-width: 940px; }
+  section > p.note em { color: var(--text2); font-style: normal; }
+  .grid {
+    display: grid; gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    max-width: 1000px;
+  }
+
+  /* ===========================================================================
+     BASE CARD — what is on the branch today. Slate fill, incised groove, and the
+     state differences (mastered gilt edge, not-started dimmed).
+     =========================================================================== */
+  .card {
+    position: relative;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    background-color: var(--s900);
+    border: 1px solid rgba(0, 0, 0, 0.55);
+    box-shadow: inset 0 1px 0 var(--border);
+    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+    cursor: pointer;
+  }
+  .card:hover { border-color: var(--gold); background-color: var(--s800); opacity: 1; }
+  .card.notstarted { opacity: 0.72; }
+  .card.mastered {
+    background-color: var(--s800);
+    border-color: var(--gold);
+    box-shadow: inset 0 0 18px rgba(201, 162, 39, 0.16), inset 0 1px 0 rgba(224, 191, 106, 0.35);
+  }
+
+  .name { font-weight: 700; font-size: 15px; line-height: 1.25; min-height: 2.5em; }
+  .card.mastered .name { color: var(--gold); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .stars { display: inline-flex; gap: 2px; line-height: 0; flex-shrink: 0; }
+  .stars img { width: 15px; height: auto; display: block; }
+  .stars img.off { filter: grayscale(1) brightness(0.6); }
+  .lvl { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .card.mastered .lvl { color: var(--gold); }
+
+  .track {
+    height: 7px; border-radius: 999px; background: var(--black); overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+  .fill {
+    height: 100%; border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgb(var(--rim) / 0.45) 0%, rgb(var(--rim) / 0) 55%),
+      linear-gradient(180deg, var(--gold-bright) 0%, var(--gold) 45%, var(--gold-deep) 100%);
+    box-shadow: inset 0 1px 0 rgb(var(--rim) / 0.55);
+  }
+  .base { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+  .base .pts { color: var(--text2); }
+  .base .sessions { color: var(--muted); }
+
+  /* ===========================================================================
+     TREATMENT A — engraved gilt border, lit centre, corner flourish, state
+     emblem. Dark throughout; nothing about the contrast changes.
+     =========================================================================== */
+  .grid.a .card {
+    /* Two rules, not one: the black cut stays the outer edge and a gilt hairline is
+       inset from it, which is what reads as "engraved plaque" rather than "div with
+       a gold border". */
+    box-shadow:
+      inset 0 0 0 1px rgba(224, 191, 106, 0.22),
+      inset 0 1px 0 var(--border),
+      /* A lit centre, so the card is not a flat rectangle of one value. */
+      inset 0 0 34px rgba(201, 162, 39, 0.05);
+  }
+  .grid.a .card.mastered {
+    box-shadow:
+      inset 0 0 0 1px rgba(224, 191, 106, 0.55),
+      inset 0 0 18px rgba(201, 162, 39, 0.16),
+      inset 0 1px 0 rgba(224, 191, 106, 0.35);
+  }
+  /* Existing art: the title flair, at low opacity, in two opposed corners. */
+  .grid.a .card::before,
+  .grid.a .card::after {
+    content: ""; position: absolute; width: 46px; height: 14px;
+    background-repeat: no-repeat; background-size: contain;
+    opacity: 0.5; pointer-events: none;
+  }
+  .grid.a .card::before { top: 4px; left: 4px; background-image: url("../src/assets/images/title-flair-left.webp"); }
+  .grid.a .card::after { bottom: 4px; right: 4px; background-image: url("../src/assets/images/title-flair-right.webp"); }
+  .grid.a .card.mastered::before, .grid.a .card.mastered::after { opacity: 0.9; }
+  /* The flourishes are gilt-on-dark art; on a parchment face they read as smudges,
+     and the seal is doing that job there instead. */
+  .card.parch::before, .card.parch::after { display: none; }
+  /* The state emblem replaces the LVL / MASTERED words. */
+  .emblem { width: 22px; height: 22px; object-fit: contain; display: block; flex-shrink: 0; }
+  .grid:not(.a) .emblem { display: none; }
+  .grid.a .lvl { display: none; }
+
+  /* ===========================================================================
+     THE PARCHMENT FACE
+     The texture, then a cream wash over it. The wash is a gradient layer rather
+     than `opacity` on the card so it lightens the SHEET without touching the ink.
+     =========================================================================== */
+  .card.parch {
+    background-color: rgb(153 119 72);
+    background-image:
+      linear-gradient(rgb(var(--cream) / var(--wash)), rgb(var(--cream) / var(--wash))),
+      url("../src/assets/images/parchment.webp");
+    background-size: auto, cover;
+    background-position: center;
+  }
+  /* Ink, and NO GOLD — see the --wash comment for the measurements. */
+  .card.parch .name { color: var(--ink); }
+  .card.parch .lvl { color: var(--ink2); }
+  .card.parch .base .pts { color: var(--ink); }
+  .card.parch .base .sessions { color: var(--ink2); }
+  /* The recessed black track would read as a hole punched in the sheet, and the
+     gilt fill is 1.7:1 here. Ink rule in a faint groove instead. */
+  .card.parch .track { background: rgba(20, 16, 10, 0.16); box-shadow: inset 0 1px 1px rgba(20, 16, 10, 0.3); }
+  .card.parch .fill { background: linear-gradient(180deg, var(--ink2) 0%, var(--ink) 100%); box-shadow: none; }
+  /* Stars are gilt art and DO survive — they are a shape with a dark outline, not a
+     colour carrying text. Two shadows, and both do a distinct job: the hard 1px
+     contact shadow gives every point an edge against the sheet, and the soft one
+     darkens the parchment immediately around the star so the gilt has something to
+     read against. On the DARK cards the star shadow is dark-on-dark and pointless;
+     here the sheet is lighter than the gilt, so it works the way it does on the hall
+     banners.
+
+     `filter` on the wrapper still traces each star's own alpha, so all five get an
+     outline rather than one box around the row — and it composes with the per-star
+     dimming below instead of replacing it. */
+  .card.parch .stars {
+    filter: drop-shadow(0 1px 1px rgba(20, 16, 10, 0.6)) drop-shadow(0 0 3px rgba(20, 16, 10, 0.35));
+  }
+  /* Unearned stars need a heavier hand here: grayscale alone leaves them at almost
+     exactly the sheet's own value. */
+  .card.parch .stars img.off { filter: grayscale(1) brightness(0.45) opacity(0.55); }
+
+  /* ===========================================================================
+     INK LEGIBILITY — four treatments, switched by a class on the grid wrapper.
+     Measured baseline (20% wash): ink #14100a is 6.14:1, ink2 #4a3722 is 4.47:1.
+     These are about PERCEIVED crispness on a busy, cracked texture, which raw
+     contrast ratio does not capture — the sheet has veins running through the
+     glyphs.
+     =========================================================================== */
+  /* t-engrave: a light hairline BELOW the glyph, so the letter reads as pressed
+     into the sheet. The classic letterpress trick; costs nothing and never
+     lightens the ink itself. */
+  .t-engrave .card.parch .name,
+  .t-engrave .card.parch .lvl,
+  .t-engrave .card.parch .base span { text-shadow: 0 1px 0 rgb(var(--cream) / 0.6); }
+
+  /* t-halo: a cream glow AROUND the ink, which clears the texture out from under
+     the letterforms. The strongest of the four for legibility, and the least
+     "period" — it can read as a sticker if pushed further than this. */
+  .t-halo .card.parch .name,
+  .t-halo .card.parch .lvl,
+  .t-halo .card.parch .base span { text-shadow: 0 0 3px rgb(var(--cream) / 0.9), 0 0 6px rgb(var(--cream) / 0.6); }
+
+  /* t-both: halo to clear the texture, engraved hairline to seat the glyph. */
+  .t-both .card.parch .name,
+  .t-both .card.parch .lvl,
+  .t-both .card.parch .base span {
+    text-shadow: 0 0 3px rgb(var(--cream) / 0.85), 0 1px 0 rgb(var(--cream) / 0.7);
+  }
+
+  /* t-weight: no shadow at all — heavier weight and a touch more size, which on a
+     textured ground often beats any shadow. Included as the control. */
+  .t-weight .card.parch .name { font-weight: 800; font-size: 15.5px; }
+  .t-weight .card.parch .lvl,
+  .t-weight .card.parch .base span { font-weight: 700; }
+
+  /* A wax seal would be the obvious move and is deliberately NOT used: the palette
+     reserves pure red (hue 0) for HP. Dark bronze instead, which also survives on
+     the sheet where gilt would not. */
+  .seal {
+    position: absolute; top: 7px; right: 7px; width: 24px; height: 24px; display: none;
+    border-radius: 50%; text-align: center; line-height: 24px;
+    background: radial-gradient(circle at 35% 30%, #7a5f2c, #4a3722 60%, #2a1f12 100%);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    color: #e6d8ba; font-size: 13px; font-weight: 800;
+  }
+  .card.parch.mastered .seal { display: block; }
+  /* The tray's slip is inset, so the seal comes in with it. */
+  .card.e-tray .seal { top: 11px; right: 11px; }
+  /* The top rod covers the sheet's first few px. */
+  .card.e-rod .seal { top: 12px; }
+
+  /* ===========================================================================
+     PARCHMENT EDGE — six alternatives.
+
+     The two rejected ones are gone: a certificate double-rule and the GamePanel
+     frame. What they had in common is that both DRAW A FRAME AROUND the sheet, so
+     the card became a picture in a surround. Everything below instead treats the
+     sheet AS the object — the edge is a property of the paper, not a thing added
+     to it — which is why none of them is a border in the CSS sense.
+
+     Nothing here needs new art except `rod`, which slices art that already exists.
+     =========================================================================== */
+
+  /* Every variant sits on the wall, so they all take the same cast shadow. */
+  .card.parch { box-shadow: 0 2px 7px rgba(0, 0, 0, 0.55); border: none; }
+  .card.parch:hover { box-shadow: 0 3px 12px rgba(0, 0, 0, 0.65); }
+
+  /* --- e-plain: nothing at all. The control — sheet, cast shadow, no edge. ---- */
+
+  /* --- e-singe: the sheet DARKENS toward its own edges, as parchment does where
+         it has been handled and scorched. No line anywhere; the falloff is the
+         edge. Cheapest of the six and the most convincing at card size. -------- */
+  .card.parch.e-singe {
+    box-shadow:
+      0 2px 7px rgba(0, 0, 0, 0.55),
+      inset 0 0 14px rgba(74, 44, 14, 0.55),
+      inset 0 0 3px rgba(40, 24, 8, 0.7);
+  }
+  .card.parch.e-singe:hover {
+    box-shadow:
+      0 3px 12px rgba(0, 0, 0, 0.65),
+      inset 0 0 14px rgba(74, 44, 14, 0.4),
+      inset 0 0 3px rgba(40, 24, 8, 0.55);
+  }
+
+  /* --- e-torn: a deckle edge. The clip polygon is generated per card in JS from a
+         SEEDED generator, so every card is a different tear but the same card tears
+         the same way on every reload — a re-randomising edge would shimmer on
+         re-render. Pairs with the singe, which is why it keeps the inset. ------- */
+  .card.parch.e-torn {
+    box-shadow: inset 0 0 14px rgba(74, 44, 14, 0.5), inset 0 0 3px rgba(40, 24, 8, 0.6);
+    /* clip-path is set inline per card; a cast shadow cannot follow a clip, so the
+       drop-shadow filter (which traces the clipped alpha) supplies it instead. */
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
+  }
+  .card.parch.e-torn:hover { filter: drop-shadow(0 3px 9px rgba(0, 0, 0, 0.7)) brightness(1.05); }
+
+  /* --- e-tray: the sheet is a SLIP inset into the dark card, so the surround is
+         the page's own slate rather than an ornament. The only variant that keeps a
+         dark edge next to the grid's gutters, which makes the row read as a shelf
+         of tiles rather than a scatter of loose paper. ------------------------- */
+  .card.e-tray {
+    background: var(--s800);
+    border: 1px solid rgba(0, 0, 0, 0.6);
+    padding: 5px;
+    box-shadow: inset 0 1px 0 var(--border), 0 2px 6px rgba(0, 0, 0, 0.5);
+  }
+  .card.e-tray .slip {
+    display: block; position: absolute; inset: 5px; z-index: 0;
+    background-color: rgb(153 119 72);
+    background-image:
+      linear-gradient(rgb(var(--cream) / var(--wash)), rgb(var(--cream) / var(--wash))),
+      url("../src/assets/images/parchment.webp");
+    background-size: auto, cover;
+    background-position: center;
+    box-shadow: inset 0 0 8px rgba(40, 24, 8, 0.45), inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  /* The slip carries the sheet, so the card must not paint it too. */
+  .card.parch.e-tray { background-image: none; background-color: var(--s800); }
+  .card.e-tray > .name { padding-top: 3px; }
+  .card.parch.e-tray:hover { border-color: var(--gold); box-shadow: inset 0 1px 0 var(--border), 0 3px 10px rgba(0, 0, 0, 0.6); }
+
+  /* --- e-stitch: a stitched leather edge — a dashed light rule set in from the
+         paper's edge. Reads as a bound page. -------------------------------- */
+  .card.parch.e-stitch::after {
+    content: ""; position: absolute; inset: 4px; z-index: 1; pointer-events: none;
+    display: block; opacity: 1;
+    border: 1px dashed rgba(40, 24, 8, 0.45);
+    background: none; width: auto; height: auto;
+  }
+  .card.parch.e-stitch {
+    box-shadow:
+      0 2px 7px rgba(0, 0, 0, 0.55),
+      inset 0 0 10px rgba(74, 44, 14, 0.35);
+  }
+
+  /* --- e-rod: the card becomes a small hanging scroll, using the rods already
+         drawn in long-scroll.webp. Each bar shows one horizontal band of that art.
+
+         The numbers are MEASURED off the asset, not guessed. long-scroll.webp is
+         701x1122; scanning its alpha for rows that reach near-full width puts the
+         top rod at y 0-100 and the bottom rod at y 1000-1100. So for a 15px bar the
+         scale is 15/100 = 0.15, the background is 1122 * 0.15 = 168px tall, and the
+         bottom rod sits at 1000 * 0.15 = 150px down. Change the bar height and both
+         of those move with it.
+
+         The rod stretches horizontally, which is what a rod does; the finials
+         stretch with it, which is the compromise in reusing this art. --------- */
+  .card.parch.e-rod { margin: 9px 0; }
+  .card.parch.e-rod .rod {
+    display: block; position: absolute; left: -6px; right: -6px; height: 15px; z-index: 4;
+    background-image: url("../src/assets/images/long-scroll.webp");
+    background-size: 100% 168px;
+    background-repeat: no-repeat;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+    pointer-events: none;
+  }
+  .card.parch.e-rod .rod.top { top: -9px; background-position: center 0; }
+  .card.parch.e-rod .rod.bot { bottom: -9px; background-position: center -150px; }
+  .card.parch.e-rod {
+    box-shadow: inset 0 0 12px rgba(74, 44, 14, 0.4);
+    /* The sheet hangs BETWEEN the rods, so it gets no shadow of its own past them. */
+  }
+
+  /* Layers only exist for the variant that uses them. */
+  .slip, .rod { display: none; }
+
+  /* The slip is a positioned child, so it would paint over the static content
+     without this. */
+  .card > .name, .card > .row, .card > .track, .card > .base { position: relative; z-index: 2; }
+  /* Only the variant that owns a layer shows it. */
+  .card.e-tray .slip, .card.e-rod .rod { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Academy theme card — border and parchment treatments</h1>
+  <p>
+    Four states per row: <strong>not started</strong>, <strong>in progress (level 0)</strong>,
+    <strong>level 3</strong>, <strong>mastered</strong> — the figures the seed script produces.
+    Hover a card: it is the whole click target.
+  </p>
+  <p>
+    <code>parchment.webp</code> is the processed sheet (757×450 → 480×285, 576 KB → 18.7 KB).
+    Its mean is <code>rgb(153,119,72)</code>, a mid-tone — so <strong>gold never clears 2.3:1 on
+    it</strong> and the ink needs a cream wash to have any hierarchy. Both are controls below.
+  </p>
+</header>
+
+<div class="controls">
+  <span>Show</span>
+  <button class="active" data-show="all">All</button>
+  <button data-show="a">A — dark, border only</button>
+  <button data-show="b">B — parchment when mastered</button>
+  <button data-show="c">C — parchment always</button>
+  <div class="rowbreak"></div>
+  <span>Parchment edge</span>
+  <button data-edge="e-plain">None</button>
+  <button class="active" data-edge="e-singe">Singed</button>
+  <button data-edge="e-torn">Torn (deckle)</button>
+  <button data-edge="e-tray">Inset slip</button>
+  <button data-edge="e-stitch">Stitched</button>
+  <button data-edge="e-rod">Scroll rods</button>
+  <div class="rowbreak"></div>
+  <span>Ink treatment</span>
+  <button data-text="t-none">None</button>
+  <button data-text="t-engrave">Engraved</button>
+  <button data-text="t-halo">Cream halo</button>
+  <button class="active" data-text="t-both">Halo + engraved</button>
+  <button data-text="t-weight">Heavier weight</button>
+  <div class="rowbreak"></div>
+  <span>Cream wash</span>
+  <button data-wash="0">0% (bare sheet)</button>
+  <button class="active" data-wash="0.2">20%</button>
+  <button data-wash="0.35">35%</button>
+  <button data-wash="0.5">50%</button>
+  <span style="margin-left:14px">Width</span>
+  <button class="active" data-w="210">210px (4 across)</button>
+  <button data-w="160">160px (6 across)</button>
+  <button data-w="300">300px (3 across)</button>
+</div>
+
+<section>
+  <h2>Today — for reference</h2>
+  <p class="note">
+    The incised groove: one black cut with a lit lip. Legible, but flat — every card is the same
+    rectangle of one value, and only the mastered one has any edge interest.
+  </p>
+  <div class="grid" data-variant="base"></div>
+
+  <h2 data-sec="a">A — engraved gilt border, lit centre, corner flourish, state emblem</h2>
+  <p class="note" data-sec="a">
+    A gilt hairline inset inside the black cut (two rules is what reads as engraved rather than as a
+    div with a gold border), a faint lit centre, <code>title-flair</code> art in two opposed corners,
+    and the <code>puzzle-theme-*</code> emblems in place of the LVL / MASTERED words. No contrast
+    changes anywhere — everything stays on dark.
+  </p>
+  <div class="grid a" data-variant="a"></div>
+
+  <h2 data-sec="b">B — parchment only when mastered</h2>
+  <p class="note" data-sec="b">
+    Treatment A by default; mastering flips the card to a parchment certificate. <em>Watch the
+    mastered card as you change the border and the wash</em> — the other three are unaffected.
+  </p>
+  <div class="grid a b" data-variant="b"></div>
+
+  <h2 data-sec="c">C — parchment on every card</h2>
+  <p class="note" data-sec="c">
+    The luminance flip to judge: 28 sheets against the dark stone page, and mastered can no longer
+    read as "the bright one" — the seal and the five stars carry it alone. The
+    <em>inset slip</em> edge is the one to watch here: it is the only variant that keeps a dark
+    boundary at the gutters, so the row still reads as a shelf of tiles rather than loose paper.
+  </p>
+  <div class="grid c" data-variant="c"></div>
+</section>
+
+<script>
+  const STAR = "../src/assets/images/gold-star.webp";
+  const EMBLEM = {
+    notstarted: "../src/assets/images/puzzle-theme-not-started.webp",
+    inprogress: "../src/assets/images/puzzle-theme-started.webp",
+    mastered: "../src/assets/images/puzzle-theme-mastered.webp",
+  };
+
+  // The four states, with the figures the seed script produces.
+  const THEMES = [
+    { name: "Petrov's Defense", level: 0, pct: 0, pts: "Not started", sessions: "0 sessions", cls: "notstarted", emblem: "notstarted" },
+    { name: "Queen's Gambit Declined", level: 0, pct: 60, pts: "6 / 10 pts", sessions: "1 session", cls: "", emblem: "inprogress" },
+    { name: "Sicilian Defense", level: 3, pct: 47, pts: "14 / 30 pts", sessions: "9 sessions", cls: "", emblem: "inprogress" },
+    { name: "Italian Game", level: 5, pct: 100, pts: "140 pts", sessions: "20 sessions", cls: "mastered", emblem: "mastered" },
+  ];
+
+  function stars(level) {
+    return `<span class="stars">${[1, 2, 3, 4, 5]
+      .map((i) => `<img src="${STAR}" alt="" class="${i <= level ? "" : "off"}">`)
+      .join("")}</span>`;
+  }
+
+  function card(t) {
+    return `
+      <div class="card ${t.cls}">
+        <span class="slip"></span>
+        <span class="rod top"></span><span class="rod bot"></span>
+        <div class="seal">&#10003;</div>
+        <div class="name">${t.name}</div>
+        <div class="row">
+          ${stars(t.level)}
+          <span class="lvl">${t.cls === "mastered" ? "MASTERED" : "LVL " + t.level}</span>
+          <img class="emblem" src="${EMBLEM[t.emblem]}" alt="">
+        </div>
+        <div class="track"><div class="fill" style="width:${t.pct}%"></div></div>
+        <div class="base">
+          <span class="pts">${t.pts}</span>
+          <span class="sessions">${t.sessions}</span>
+        </div>
+      </div>`;
+  }
+
+  // Eight cards per grid so it reflows the way the real hall does.
+  const cards = [...THEMES, ...THEMES].map(card).join("");
+  const EDGES = ["e-plain", "e-singe", "e-torn", "e-tray", "e-stitch", "e-rod"];
+  let edge = "e-singe";
+
+  /* A deckle edge, as a clip polygon.
+
+     SEEDED, not Math.random(): a card must tear the same way on every repaint, or
+     the edge shimmers whenever anything re-renders. Small LCG, seeded from the
+     card's index.
+
+     Points walk the four sides with the jitter pushed INWARD only (never outward),
+     because a clip-path cannot paint outside the element's box — an outward point
+     would simply be flattened against the edge and read as a straight run. */
+  function tornPolygon(seed) {
+    let x = seed * 9301 + 49297;
+    const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+    const STEPS = 9;      // per side; more reads as noise rather than a tear
+    const J = 2.2;        // max inward bite, in % of the card
+    const pts = [];
+    const push = (a, b) => pts.push(`${a.toFixed(2)}% ${b.toFixed(2)}%`);
+    for (let i = 0; i < STEPS; i++) push((100 * i) / STEPS, rnd() * J);              // top
+    for (let i = 0; i < STEPS; i++) push(100 - rnd() * J, (100 * i) / STEPS);        // right
+    for (let i = STEPS; i > 0; i--) push((100 * i) / STEPS, 100 - rnd() * J);        // bottom
+    for (let i = STEPS; i > 0; i--) push(rnd() * J, (100 * i) / STEPS);              // left
+    return `polygon(${pts.join(", ")})`;
+  }
+
+  function paint() {
+    document.querySelectorAll(".grid").forEach((g) => {
+      const v = g.dataset.variant;
+      g.querySelectorAll(".card").forEach((c, i) => {
+        // C is parchment throughout; B only where mastered.
+        const parch = v === "c" || (v === "b" && c.classList.contains("mastered"));
+        c.classList.toggle("parch", parch);
+        EDGES.forEach((e) => c.classList.toggle(e, parch && edge === e));
+        // The tear is per card, so it cannot live in the stylesheet.
+        c.style.clipPath = parch && edge === "e-torn" ? tornPolygon(i + 1) : "";
+      });
+    });
+  }
+
+  document.querySelectorAll(".grid").forEach((g) => (g.innerHTML = cards));
+  paint();
+
+  function group(attr, apply) {
+    document.querySelectorAll(`[${attr}]`).forEach((b) =>
+      b.addEventListener("click", () => {
+        document.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle("active", x === b));
+        apply(b.getAttribute(attr));
+      }),
+    );
+  }
+
+  group("data-show", (want) => {
+    // data-variant, not the class: grid B carries class `a` too (it builds on A),
+    // so a class selector would show it whenever A was asked for.
+    ["a", "b", "c"].forEach((v) => {
+      const on = want === "all" || want === v;
+      document.querySelectorAll(`.grid[data-variant="${v}"], [data-sec="${v}"]`).forEach((el) => {
+        el.style.display = on ? "" : "none";
+      });
+    });
+  });
+  group("data-edge", (v) => { edge = v; paint(); });
+  group("data-wash", (v) => document.documentElement.style.setProperty("--wash", v));
+  // The ink treatment is a class on <body>, so the selectors can key off an
+  // ancestor and stay out of the per-card class churn in paint().
+  group("data-text", (v) => {
+    document.body.classList.remove("t-none", "t-engrave", "t-halo", "t-both", "t-weight");
+    document.body.classList.add(v);
+  });
+  group("data-w", (v) =>
+    document.querySelectorAll(".grid").forEach((g) => {
+      g.style.gridTemplateColumns = `repeat(auto-fill, minmax(${v}px, 1fr))`;
+    }),
+  );
+
+  // Must match the buttons marked active in the markup.
+  document.body.classList.add("t-both");
+</script>
+</body>
+</html>

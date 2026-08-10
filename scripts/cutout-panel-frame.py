@@ -64,14 +64,56 @@ def cut(path):
     return out
 
 
+# Which tile edges face OUT of the panel, per corner.
+OUTER = {"top-left": ("top", "left"), "top-right": ("top", "right"),
+         "bottom-left": ("bottom", "left"), "bottom-right": ("bottom", "right")}
+
+
+def seat(art, name):
+    """Slide the art flush against the tile edges that face out of the panel.
+
+    A corner tile whose outermost row or column is fully transparent sits a
+    pixel inside its own frame. Positioning it flush then leaves a gap, and
+    correcting that with a nudge pushes the tile OUTSIDE the panel box — which
+    with `overflow: visible` propagates a 1px scrollable overflow all the way up
+    and puts a permanent scrollbar on any scrolling ancestor.
+
+    So seat it here instead. Rolling is lossless: the row being vacated is empty.
+    """
+    if name not in OUTER:
+        return art, []
+    px = art.load()
+    w, h = art.size
+    moved = []
+    dx = dy = 0
+    for side in OUTER[name]:
+        if side == "bottom" and all(px[x, h - 1][3] <= 8 for x in range(w)):
+            dy = 1
+        elif side == "top" and all(px[x, 0][3] <= 8 for x in range(w)):
+            dy = -1
+        elif side == "right" and all(px[w - 1, y][3] <= 8 for y in range(h)):
+            dx = 1
+        elif side == "left" and all(px[0, y][3] <= 8 for y in range(h)):
+            dx = -1
+    if dx or dy:
+        shifted = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        shifted.paste(art, (dx, dy))
+        moved.append(f"seated {dx:+d},{dy:+d}")
+        return shifted, moved
+    return art, moved
+
+
 def main(preview_only=False):
     cuts = {}
     for name in PARTS:
         src = IM / f"{name and 'panel-' + name}.png"
         art = cut(src)
+        art, moved = seat(art, name)
         cuts[name] = art
         opaque = sum(1 for a in art.getchannel("A").getdata() if a > 8)
-        print(f"  panel-{name:14} {art.size}  gilt kept {100 * opaque / (art.width * art.height):4.1f}%")
+        print(f"  panel-{name:14} {art.size}  gilt kept "
+              f"{100 * opaque / (art.width * art.height):4.1f}%"
+              + (f"  {moved[0]}" if moved else ""))
         if not preview_only:
             art.save(IM / f"panel-{name}.webp", lossless=True, method=6)
 

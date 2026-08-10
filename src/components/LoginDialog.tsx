@@ -2,8 +2,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Alert,
-  Checkbox,
-  FormControlLabel,
   IconButton,
   InputAdornment,
   Stack,
@@ -17,17 +15,16 @@ import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
 // dialogs show the same mark. Trimmed WebP; see scripts/trim-image.py.
 import AppLogo from "../assets/images/hp-chess-nav-logo.webp";
 import { GameDialog } from "./GameDialog";
-import { Button } from "./Button";
+import { GameButton } from "./GameButton";
+import { GameCheck } from "./GameCheck";
 import { login } from "../api/auth";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
-  ACCENT_PRIMARY,
   APP_NAME,
   STORAGE_PREFIX,
   TEXT_MUTED,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
 } from "../constants";
 
 interface LoginDialogProps {
@@ -191,41 +188,45 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
               fullWidth
             />
 
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={form.rememberMe}
-                  onChange={(e) => setForm((prev) => ({ ...prev, rememberMe: e.target.checked }))}
-                  sx={{ color: TEXT_MUTED, "&.Mui-checked": { color: ACCENT_PRIMARY } }}
-                />
-              }
+            {/* `medium`, like every other GameCheck in the app. This is the
+                quietest boolean of the five and `small` was tempting, but it
+                would be the only one at that size — and the shield doubles as
+                the hit target, which a 20px one makes meaner than the checkbox
+                it replaces.
+
+                The old -6px pull is gone with it: that was compensating for
+                MUI's generous checkbox padding, and GameCheck has almost none. */}
+            <GameCheck
+              checked={form.rememberMe}
+              onChange={(next) => setForm((prev) => ({ ...prev, rememberMe: next }))}
               label="Remember me"
-              sx={{ mt: "-6px", "& .MuiFormControlLabel-label": { color: TEXT_SECONDARY, fontSize: "0.9rem" } }}
             />
 
             {message && (
-              <Alert
-                severity="error"
-                variant="outlined"
-                sx={{
-                  color: TEXT_PRIMARY,
-                  borderColor: "rgba(239, 68, 68, 0.5)",
-                  "& .MuiAlert-icon": { color: "#ef4444" },
-                }}
-              >
+              <Alert severity="error">
                 {message}
               </Alert>
             )}
 
-            <Button
+            {/* Centred and only as wide as it needs to be. The dialog's crest,
+                title and subtitle are all centred, so a single centred action
+                closes the column the way it opened.
+
+                minWidth is not decoration: the label swaps to "Signing in…" on
+                submit, and measured at this size that is 132px against 90px for
+                "Log In" — the plaque would grow by half its width mid-submit and
+                re-composite its art. Pinning past the longer label holds it
+                still. Revisit the number if either string changes. */}
+            <GameButton
               id="login-submit"
-              type="primary"
-              isSubmit
+              variant="primary"
+              type="submit"
               form={DIALOG_FORM_ID}
-              isDisabled={submitting}
-              label={submitting ? "Signing in…" : "Log In"}
-              style={{ width: "100%", padding: "10px 16px", marginTop: "4px" }}
-            />
+              disabled={submitting}
+              sx={{ alignSelf: "center", minWidth: 140, mt: 0.5 }}
+            >
+              {submitting ? "Signing in…" : "Log In"}
+            </GameButton>
           </Stack>
         </form>
     </GameDialog>

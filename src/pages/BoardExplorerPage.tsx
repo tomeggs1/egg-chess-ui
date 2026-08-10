@@ -267,6 +267,15 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     return out;
   }, [showArrows, explorer.data, turn]);
 
+  // UNGUARDED AND UNRECOVERABLE. This throws away the whole line — there is no
+  // undo, and the ←/→ history it clears can be dozens of plies of analysis. The
+  // Reset button sits directly beside Flip board, same size, same treatment, so
+  // a misclick costs all of it.
+  //
+  // Deliberately NOT solved by colouring the button red: that decorates the
+  // risk without preventing it, and red is reserved for acts with consequences
+  // outside this sandbox. The proportionate fix is a confirm when
+  // `history.length > 0`, which is not wired up yet.
   const resetTo = (definition: GameDefinition) => {
     setStartBoard(parsePlacement(definition.starting_positions));
     setHistory([]);
@@ -375,6 +384,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
             lastMove={lastMove}
             arrows={suggestionArrows}
             onSquareClick={handleSquareClick}
+            canDragFrom={(file, rank) => board.some((p) => p.file === file && p.rank === rank && p.color === turn)}
           />
           {pendingPromotion && (
             <PromotionPicker

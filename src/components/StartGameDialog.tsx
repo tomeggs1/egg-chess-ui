@@ -3,36 +3,25 @@ import { OpponentType, TimerCategory, TimerOptions } from "../data/types";
 import {
   Alert,
   Box,
-  Button as MuiButton,
   Stack,
   Typography,
-  ToggleButtonGroup,
-  ToggleButton,
   TextField,
   Autocomplete,
-  Switch,
   MenuItem,
 } from "@mui/material";
 import FriendIcon from "@mui/icons-material/HandshakeRounded";
-import { Button } from "./Button";
+import { GameButton } from "./GameButton";
+import { GameCheck } from "./GameCheck";
+import { GameToggle, type GameToggleOption } from "./GameToggle";
 import {
   ACCENT_PRIMARY,
   BORDER_WIDTH,
-  COLOR_ERROR,
-  COLOR_WARNING,
-  CTA_PRIMARY,
   CTA_PRIMARY_DARK,
-  ACCENT_BRIGHT,
-  CTA_SECONDARY,
-  FONT,
-  PIECE_EBONY,
-  PIECE_IVORY,
   RADIUS,
   SURFACE_800,
   SURFACE_BORDER,
   TEXT_MUTED,
   TEXT_PRIMARY,
-  TEXT_SECONDARY,
 } from "../constants";
 import PlayEmblem from "../assets/images/play-large.webp";
 import { Icons, type IconComponent } from "../icons";
@@ -95,35 +84,26 @@ const matchRatingToLabel = (value: number | null) =>
 
 const DIALOG_FORM_ID = "start-game-form";
 
+
 // Hyphenated roles can't be written as a JSX tag (no bracket access in tag
 // names), so bind it once. Shares art with the `random` role — see icons/index.tsx.
 const RandomIcon = Icons["find-opponent"];
 
-// --- "Play as" swatches ------------------------------------------------------
-// The three squares differ only in fill, so the rest is shared. Note PIECE_EBONY
-// is darker than the panel behind it (1.10:1), so every square carries a border
-// whether selected or not — the dark one would otherwise have no visible edge.
-const playAsSquareSx = {
-  width: "40px",
-  height: "40px",
-  borderRadius: `${RADIUS.sm}px`,
-  marginRight: "5px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-} as const;
-
-const playAsPieceSx = { width: 26, height: 26, objectFit: "contain", display: "block" } as const;
-
-/**
- * Gilt edge when chosen, bronze otherwise — the same width either way. The
- * previous 3px-selected / 1px-idle pair changed the swatch's inner area on
- * selection, which nudged the piece image.
- */
-const selectedRing = (selected: boolean) => ({
-  border: `${BORDER_WIDTH}px solid ${selected ? ACCENT_PRIMARY : SURFACE_BORDER}`,
-});
+// The rooks carry the colour the way the old swatches did — you see it rather
+// than read it. Random reuses the dice glyph the Opponent toggle uses, so the
+// two "random" choices in this dialog share a symbol.
+const PLAY_AS_OPTIONS: ReadonlyArray<GameToggleOption<string>> = [
+  { value: "white", label: "White", icon: <img src={uiPieceSrc("white", "rook")} alt="" /> },
+  { value: "random", label: "Random", icon: <RandomIcon /> },
+  { value: "black", label: "Black", icon: <img src={uiPieceSrc("black", "rook")} alt="" /> },
+];
+// Module scope so the array identity — and the icon elements in it — stay
+// stable across renders. GameToggle's own gap spaces the glyph from the label,
+// so the marginRight these carried before is gone.
+const OPPONENT_OPTIONS: ReadonlyArray<GameToggleOption<string>> = [
+  { value: "random", label: "Random", icon: <RandomIcon /> },
+  { value: "friend", label: "Friend", icon: <FriendIcon /> },
+];
 
 // Flattened in category order (Lightning → Quick → Classical) so the
 // Autocomplete's groupBy renders contiguous category sections. Names are unique
@@ -450,62 +430,17 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
               <Box>
                 {opponentType === OpponentType.HUMAN ? (
                   <Stack direction="column" sx={{ gap: "4px" }}>
-                    <ToggleButtonGroup
+                    {/* 26 of the 28 lines this replaces were re-implementing
+                        the grouped border-radius that MUI already does. The
+                        rest set a sheen and a translucent unselected fill that
+                        no other toggle in the app had. */}
+                    <GameToggle
+                      aria-label="Opponent"
+                      options={OPPONENT_OPTIONS}
                       value={form.opponentSubType}
-                      exclusive
+                      onChange={(v) => setForm({ ...form, opponentSubType: v })}
                       disabled={presetFriend != null}
-                      onChange={(_event, newValue) => {
-                        if (newValue !== null) {
-                          setForm({ ...form, opponentSubType: newValue });
-                        }
-                      }}
-                      sx={{
-                        "& .MuiToggleButton-root": {
-                          color: TEXT_PRIMARY,
-                          backgroundColor: "rgba(255, 235, 190, 0.10)",
-                          borderRadius: `${RADIUS.md}px`,
-                          textTransform: "none",
-                          paddingX: "20px",
-                          height: "40px",
-                          backgroundImage:
-                            "linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 0, 0, 0.14) 100%)",
-                          //transition: "background-image 0.15s ease, box-shadow 0.15s ease",
-                          "&:hover": { backgroundColor: "rgba(255, 235, 190, 0.05)" },
-                          "&.Mui-selected": {
-                            color: TEXT_PRIMARY,
-                            backgroundColor: CTA_PRIMARY,
-                            "&:hover": { backgroundColor: ACCENT_BRIGHT },
-                          },
-                        },
-                        "& .MuiToggleButtonGroup-grouped": {
-                          // Remove inner borders for elements between the first and last
-                          "&:not(:first-of-type):not(:last-of-type)": {
-                            borderRadius: 0,
-                          },
-                          // Keep only the left corners rounded for the first item
-                          "&:first-of-type": {
-                            borderTopLeftRadius: `${RADIUS.md}px`,
-                            borderBottomLeftRadius: `${RADIUS.md}px`,
-                            borderTopRightRadius: 0,
-                            borderBottomRightRadius: 0,
-                          },
-                          // Keep only the right corners rounded for the last item
-                          "&:last-of-type": {
-                            borderTopRightRadius: `${RADIUS.md}px`,
-                            borderBottomRightRadius: `${RADIUS.md}px`,
-                            borderTopLeftRadius: 0,
-                            borderBottomLeftRadius: 0,
-                          },
-                        },
-                      }}
-                    >
-                      <ToggleButton value="random">
-                        <RandomIcon sx={{ marginRight: "8px" }} /> Random
-                      </ToggleButton>
-                      <ToggleButton value="friend">
-                        <FriendIcon sx={{ marginRight: "8px" }} /> Friend
-                      </ToggleButton>
-                    </ToggleButtonGroup>
+                    />
                     {form.opponentSubType === "friend" && (
                       <Autocomplete
                         options={friends}
@@ -559,6 +494,7 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                                 avatarKey={option.avatarKey}
                                 size={24}
                                 online={online}
+                                rim
                               />
                               <Typography variant="body2" sx={{ color: TEXT_PRIMARY }}>
                                 {option.username}
@@ -591,6 +527,7 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                                             username={selected.username}
                                             avatarKey={selected.avatarKey}
                                             size={22}
+                                            rim
                                           />
                                         </Box>
                                       )}
@@ -663,17 +600,9 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                         </TextField>
                       </Stack>
                     )}
+                    {/* marginTop is layout; the colours come from the theme. */}
                     {randomUnavailable && (
-                      <Alert
-                        severity="warning"
-                        variant="outlined"
-                        sx={{
-                          marginTop: "10px",
-                          color: TEXT_PRIMARY,
-                          borderColor: COLOR_WARNING,
-                          "& .MuiAlert-icon": { color: COLOR_WARNING },
-                        }}
-                      >
+                      <Alert severity="warning" sx={{ marginTop: "10px" }}>
                         Random matchmaking not yet available
                       </Alert>
                     )}
@@ -699,20 +628,15 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
               >
                 Rated:
               </Typography>
+              {/* "Rated:" to the left is the field caption; this label names
+                  the VALUE, so it changes with the state rather than repeating
+                  the caption. A boolean with two real names reads better than a
+                  switch you have to infer the meaning of. */}
               <Box sx={{ minWidth: "250px" }}>
-                <Switch
-                  sx={{
-                    "& .MuiSwitch-switchBase": {
-                      "&:not(.Mui-checked)": {
-                        "& + .MuiSwitch-track": {
-                          backgroundColor: TEXT_SECONDARY,
-                        },
-                      },
-                    },
-                  }}
-                  color="primary"
+                <GameCheck
                   checked={form.rated}
-                  onChange={() => setForm((prev) => ({ ...prev, rated: !prev.rated }))}
+                  onChange={(next) => setForm((prev) => ({ ...prev, rated: next }))}
+                  label={form.rated ? "Rated" : "Casual"}
                 />
               </Box>
             </Stack>
@@ -731,94 +655,66 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                 >
                   Play As:
                 </Typography>
-                <Stack direction="row" sx={{ minWidth: "250px", gap: "20px" }}>
-                  <Box
-                    sx={{ ...playAsSquareSx, backgroundColor: PIECE_IVORY }}
-                    style={selectedRing(form.playAs === "white")}
-                    onClick={() => {
-                      setForm({ ...form, playAs: "white" });
-                    }}
-                  >
-                    <Box component="img" src={uiPieceSrc("white", "rook")} alt="White" sx={playAsPieceSx} />
-                  </Box>
+                {/* Was three 40px colour squares with a gilt selection ring.
+                    Icon-only keeps that: the rook IS the answer, so a word
+                    beside it only repeats what the piece already says.
 
-                  <Box
-                    sx={{
-                      ...playAsSquareSx,
-                      // Ivory left, ebony right — the "random color" indicator.
-                      backgroundImage: `linear-gradient(90deg, ${PIECE_IVORY} 0 50%, ${PIECE_EBONY} 50% 100%)`,
-                    }}
-                    style={selectedRing(form.playAs === "random")}
-                    onClick={() => {
-                      setForm({ ...form, playAs: "random" });
-                    }}
-                  >
-                    <Box
-                      component="span"
-                      sx={{
-                        fontFamily: FONT.display,
-                        color: PIECE_IVORY,
-                        backgroundColor: PIECE_EBONY,
-                        fontSize: "16px",
-                        fontWeight: 700,
-                        lineHeight: 1.4,
-                        paddingX: "7px",
-                        borderRadius: `${RADIUS.sm}px`,
-                        border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
-                      }}
-                    >
-                      ?
-                    </Box>
-                  </Box>
-                  <Box
-                    sx={{ ...playAsSquareSx, backgroundColor: PIECE_EBONY }}
-                    style={selectedRing(form.playAs === "black")}
-                    onClick={() => {
-                      setForm({ ...form, playAs: "black" });
-                    }}
-                  >
-                    <Box component="img" src={uiPieceSrc("black", "rook")} alt="Black" sx={playAsPieceSx} />
-                  </Box>
-                </Stack>
+                    Dropping the labels also buys back the size. Labelled, these
+                    three measured 366px against the 332px the dialog's controls
+                    line up to and spilled left under their own label, which
+                    forced `small` and left two toggles at different sizes in
+                    one dialog. At 124px this sits at `medium`, matching the
+                    Opponent toggle above.
+
+                    The labels are still there for screen readers — see
+                    GameToggle's iconOnly. */}
+                <GameToggle
+                  iconOnly
+                  aria-label="Play as"
+                  options={PLAY_AS_OPTIONS}
+                  value={form.playAs}
+                  onChange={(v) => setForm({ ...form, playAs: v as typeof form.playAs })}
+                />
               </Stack>
             )}
             {challengeError && (
-              <Alert
-                severity="error"
-                variant="outlined"
-                sx={{
-                  color: TEXT_PRIMARY,
-                  // Was a hardcoded #ef4444 — the pre-medieval error red, which
-                  // now sits on hue 0 and collides with HP.
-                  borderColor: COLOR_ERROR,
-                  "& .MuiAlert-icon": { color: COLOR_ERROR },
-                }}
-              >
+              <Alert severity="error">
                 {challengeError}
               </Alert>
             )}
-            <Stack direction="row" sx={{ gap: "10px", justifyContent: "flex-end", marginTop: "20px" }}>
-              <MuiButton
-                onClick={handleClose}
-                disabled={submitting}
-                sx={{
-                  textTransform: "none",
-                  fontWeight: 600,
-                  color: TEXT_SECONDARY,
-                  "&:hover": { color: TEXT_PRIMARY, backgroundColor: "rgba(255, 235, 190, 0.05)" },
-                }}
-              >
-                {"Cancel"}
-              </MuiButton>
-              <Button
+            {/* NO ICON on the submit, even though the play crest would fit the
+                label. This dialog already shows it — emblem={PlayEmblem}, 100px,
+                at the top of the same modal. Repeating it at 16px on the button
+                would be the same symbol twice in one view, and the small one
+                would carry none of the work. The crest identifies the dialog;
+                the button just needs to say what it does.
+
+                Centred, matching the crest and title above and the other two
+                dialogs in this flow. */}
+            <Stack direction="row" sx={{ gap: "10px", justifyContent: "center", marginTop: "20px" }}>
+              <GameButton variant="secondary" onClick={handleClose} disabled={submitting}>
+                Cancel
+              </GameButton>
+              {/* Three labels through one button: "Start Game" 130px,
+                  "Send Challenge" 169px, "Sending…" 111px. Pinned past the
+                  longest so it neither jumps on submit nor resizes when the
+                  opponent type changes.
+
+                  Cancel is deliberately NOT matched to it — unlike SignUpDialog,
+                  there is no room. GameDialog defaults to maxWidth="xs" (444px),
+                  so two 178px plaques plus the gap would not fit the content
+                  area. The primary dominating a natural-width Cancel is the
+                  right way to spend that budget. */}
+              <GameButton
                 id="start-game-submit"
-                type="primary"
-                isSubmit
+                variant="primary"
+                type="submit"
                 form={DIALOG_FORM_ID}
-                isDisabled={isFormComplete() === false || submitting || randomUnavailable}
-                label={submitting ? "Sending…" : form.opponentSubType === "friend" ? "Send Challenge" : "Start Game"}
-                style={{ backgroundColor: CTA_SECONDARY, padding: "10px 24px" }}
-              />
+                disabled={isFormComplete() === false || submitting || randomUnavailable}
+                sx={{ minWidth: 178 }}
+              >
+                {submitting ? "Sending…" : form.opponentSubType === "friend" ? "Send Challenge" : "Start Game"}
+              </GameButton>
             </Stack>
           </Stack>
         </form>

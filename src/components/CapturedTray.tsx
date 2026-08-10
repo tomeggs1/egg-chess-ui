@@ -1,8 +1,9 @@
+import { GamePanel } from "./GamePanel";
 import { Box, Stack, Typography } from "@mui/material";
 import { uiPieceSrc } from "../data/pieceAssets";
 import type { CapturedPiece } from "../board/history";
 import type { PieceType } from "../data/pieceThemes";
-import { ACCENT_GREEN, SURFACE_BLACK, SURFACE_BORDER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+import { ACCENT_GREEN, SURFACE_BLACK, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 
 const VALUE: Record<PieceType, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
 const ORDER: Record<PieceType, number> = { queen: 0, rook: 1, bishop: 2, knight: 3, pawn: 4, king: 5 };
@@ -67,14 +68,15 @@ export function CapturedTray({ byWhite, byBlack }: CapturedTrayProps) {
 
   const advantage = material(byWhite) - material(byBlack);
   return (
-    <Box
+    <GamePanel
+      // The frame clears 17-19px; inset 2 stands in for the p:2 these used.
+      inset={2}
+      surface={SURFACE_BLACK}
       sx={{
-        p: 2,
-        borderRadius: "16px",
-        backgroundColor: SURFACE_BLACK,
-        border: `1px solid ${SURFACE_BORDER}`,
         minWidth: "350px",
         width: { xs: "100%", md: 220 },
+        // Square, to match the gilt corner scrolls.
+        borderRadius: 0,
       }}
     >
       <Typography variant="subtitle2" sx={{ color: TEXT_PRIMARY, mb: 1 }}>
@@ -84,6 +86,6 @@ export function CapturedTray({ byWhite, byBlack }: CapturedTrayProps) {
         <Row label="White" pieces={byWhite} lead={advantage} />
         <Row label="Black" pieces={byBlack} lead={-advantage} />
       </Stack>
-    </Box>
+    </GamePanel>
   );
 }

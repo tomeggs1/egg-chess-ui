@@ -9,10 +9,10 @@ import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import AppLogo from "../../assets/images/hp-chess-nav-logo.webp";
 import AppMark from "../../assets/images/HPSmallLogo.png";
 import { SmallIcon, type SmallIconName } from "../SmallIcon";
-import { ACCENT_PRIMARY, ACCENT_DECOR, ACCENT_COOL, ACCENT_GREEN, CTA_SECONDARY, APP_NAME } from "../../constants";
+import { ACCENT_PRIMARY, ACCENT_DECOR, ACCENT_COOL, ACCENT_GREEN, APP_NAME } from "../../constants";
 import { NAV, PLAQUE, RADIUS } from "../../theme/tokens";
 import { Icons, type IconComponent } from "../../icons";
-import { Button } from "../Button";
+import { GameButton } from "../GameButton";
 import SignUpDialog from "../SignUpDialog";
 import LoginDialog from "../LoginDialog";
 import FriendsDialog from "../FriendsDialog";
@@ -20,15 +20,16 @@ import BoardSettingsDialog from "../BoardSettingsDialog";
 import { NotificationsBell, type NotificationTarget } from "../NotificationsBell";
 import { MessagesButton } from "../MessagesButton";
 import { useAuth } from "../../auth/AuthContext";
-import { PlayerBadge } from "../PlayerBadge";
+import { useGame } from "../../hooks/useGame";
 import { PlayerAvatar } from "../PlayerAvatar";
+import { NavPlayerCard } from "../NavPlayerCard";
 import { Menu } from "../Menu";
-import { IconButton, Tooltip } from "@mui/material";
+import { Box, IconButton, Popover, Tooltip } from "@mui/material";
 import StartGameDialog from "../StartGameDialog";
 import { OpponentType } from "../../data/types";
 
 // Sidebar widths for the two states; collapsing swaps to a slim icon rail.
-const NAV_WIDTH_EXPANDED = 200;
+const NAV_WIDTH_EXPANDED = 220;
 const NAV_WIDTH_COLLAPSED = 56;
 /**
  * The crest is sized by HEIGHT, not width.
@@ -78,7 +79,7 @@ type Submenu = {
 export default function NavBar() {
   const navigate = useNavigate();
   const { isAuthenticated, player, logout } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, state: navState } = useLocation();
   const [signUpOpen, setSignUpOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
@@ -88,6 +89,9 @@ export default function NavBar() {
   const [opponentType, setOpponentType] = useState<OpponentType>(OpponentType.HUMAN);
   // The nav item whose submenu is currently open, plus the element it anchors to.
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
+  // When the rail is collapsed, clicking the avatar opens the expanded player
+  // card in a popover anchored here (there's no room to expand inline).
+  const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
   // Collapsed (icon-rail) preference, persisted. Gated on auth so signed-out
   // users always get the full-width bar regardless of the stored value.
   const [collapsedPref, setCollapsedPref] = useState<boolean>(() => {
@@ -103,12 +107,29 @@ export default function NavBar() {
   // game. null = no override, follow the preference.
   const [gameOverride, setGameOverride] = useState<boolean | null>(null);
   const inGame = pathname.startsWith("/game/");
+  // Only LIVE games auto-collapse the rail (to give the board room). Completed /
+  // abandoned games — e.g. opened from history — behave like a normal page and
+  // follow the saved preference. We read the shared game query (deduped with the
+  // GamePage's own useGame, so no extra fetch); until it resolves, status is
+  // unknown and we keep collapsing, so a fresh live game never flickers.
+  const gameId = inGame ? (pathname.split("/")[2] ?? "") : "";
+  const { data: currentGame } = useGame(gameId);
+  const gameOver = !!currentGame && currentGame.status !== "ACTIVE";
+  // Navigation hint from finished-game links (e.g. history rows) so we skip the
+  // collapse immediately, before the query resolves — no flicker. The query-based
+  // `gameOver` is the fallback (direct URL / refresh, where state is absent).
+  const skipNavCollapse = (navState as { skipNavCollapse?: boolean } | null)?.skipNavCollapse === true;
+  const forceCollapseGame = inGame && !gameOver && !skipNavCollapse;
 
-  const collapsed = isAuthenticated && (gameOverride ?? (inGame || collapsedPref));
+  // NOTE: Academy training sessions deliberately do NOT auto-collapse. A live game is a
+  // two-player clock running, where the board should take the screen; a training session
+  // is self-paced, and having the rail vanish on entry then reappear on exit reads as the
+  // page jumping rather than as focus. The session view is sized to fit beside the rail.
+  const collapsed = isAuthenticated && (gameOverride ?? (forceCollapseGame || collapsedPref));
 
   const toggleCollapsed = () => {
-    if (inGame) {
-      // Just for this game; leave the saved preference alone.
+    if (forceCollapseGame) {
+      // Just for this live game; leave the saved preference alone.
       setGameOverride(!collapsed);
       return;
     }
@@ -146,15 +167,16 @@ export default function NavBar() {
     setBoardSettingsOpen(false);
     setStartGameOpen(false);
     setSubmenu(null);
+    setProfileAnchor(null);
     setGameOverride(null);
   }, [pathname]);
 
   // Send the user to the public homepage, THEN clear the session.
   //
-  // The order matters. DashboardPage and GameHistoryPage guard themselves with
-  // `if (!isAuthenticated) return <Navigate to="/noauth" replace />`. Clearing
-  // auth first re-renders the page we are still on, its guard fires, and it
-  // replaces the history entry with /noauth — beating the navigate below.
+  // The order matters. The dashboard, history and Academy routes sit behind
+  // RequireAuth, which redirects to /noauth without a session. Clearing auth
+  // first re-renders the page we are still on, the guard fires, and it replaces
+  // the history entry with /noauth — beating the navigate below.
   // Navigating first means the route is already the (unguarded) homepage when
   // the auth state clears, so no guard ever runs. React batches both updates
   // into one render, so there is no flash of the signed-out protected page.
@@ -231,7 +253,7 @@ export default function NavBar() {
       image: "puzzle",
       subItems: [
         { label: "Daily Puzzle", to: "/puzzles/daily", icon: Icons.daily, iconColor: ACCENT_COOL },
-        { label: "Random Puzzles", to: "/puzzles/random", icon: Icons.random, iconColor: ACCENT_COOL },
+        { label: "Puzzle Academy", to: "/puzzles/academy", icon: Icons.random, iconColor: ACCENT_COOL },
       ],
     },
     {
@@ -254,7 +276,7 @@ export default function NavBar() {
   ];
 
   const settingsMenuItems: MenuItem[] = [
-    { label: "Profile", to: "/settings/profile", icon: Icons.profile, iconColor: ACCENT_PRIMARY },
+    { label: "Account", to: "/settings/account", icon: Icons.profile, iconColor: ACCENT_PRIMARY },
     {
       label: "Board Settings",
       onClick: () => setBoardSettingsOpen(true),
@@ -280,12 +302,27 @@ export default function NavBar() {
         top: 0,
         alignSelf: "flex-start",
         flexShrink: 0,
-        overflowY: "auto",
-        overflowX: "hidden",
+        // The nav itself does NOT clip: the top section scrolls on its own
+        // (below), which pins the footer AND lets the expanded player card spill
+        // a few px past the right edge, over the stone divider.
+        overflow: "visible",
+        // Above the stone divider (zIndex 1) so that spill sits on top of it.
+        zIndex: 2,
         transition: "width 0.2s ease, padding 0.2s ease",
       }}
     >
-      <Stack direction="column" sx={{ gap: "24px" }}>
+      <Stack
+        direction="column"
+        sx={{
+          gap: "24px",
+          // Only this section scrolls on a short window, so the footer stays
+          // pinned and its expanded card can overflow the nav's right edge.
+          flex: "1 1 auto",
+          minHeight: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+        }}
+      >
         {isAuthenticated && (
           <Stack direction="row" sx={{ justifyContent: collapsed ? "center" : "flex-end", marginBottom: "-20px" }}>
             {railTip(
@@ -334,6 +371,10 @@ export default function NavBar() {
               justifyContent: collapsed ? "center" : "flex-start",
               gap: collapsed ? 0 : "12px",
               padding: "10px 12px",
+              // Reserve the active row's gilt-cap gutter on EVERY expanded row so
+              // the submenu chevrons line up whether or not the row is active —
+              // the cap simply fills this space when active.
+              ...(collapsed ? {} : { paddingRight: `${PLAQUE.cap.width + 6}px` }),
               borderRadius: `${RADIUS.md}px`,
               cursor: "pointer",
               color: active ? NAV.textActive : NAV.text,
@@ -351,7 +392,8 @@ export default function NavBar() {
                     ...(collapsed
                       ? {}
                       : {
-                          paddingRight: `${PLAQUE.cap.width + 6}px`,
+                          // Right gutter is reserved in the base style above; here
+                          // the cap just fills it.
                           "&::after": {
                             content: '""',
                             position: "absolute",
@@ -428,27 +470,47 @@ export default function NavBar() {
         </Stack>
       </Stack>
       {isAuthenticated ? (
-        <Stack direction="column" sx={{ gap: "10px" }}>
-          <Stack
-            direction="row"
-            sx={{
-              padding: "10px 12px",
-              borderRadius: `${RADIUS.md}px`,
-              backgroundColor: NAV.hover,
-              justifyContent: collapsed ? "center" : "flex-start",
+        <Stack direction="column" sx={{ gap: "10px", flexShrink: 0 }}>
+          {collapsed ? (
+            <Tooltip title="Profile" placement="right">
+              <Box
+                component="button"
+                onClick={(e: React.MouseEvent<HTMLElement>) => setProfileAnchor(e.currentTarget)}
+                aria-label="Show profile card"
+                aria-haspopup="dialog"
+                sx={{
+                  display: "flex",
+                  justifyContent: "center",
+                  padding: "10px 12px",
+                  border: "none",
+                  borderRadius: `${RADIUS.md}px`,
+                  backgroundColor: NAV.hover,
+                  cursor: "pointer",
+                }}
+              >
+                <PlayerAvatar username={player?.username ?? ""} avatarKey={player?.avatarKey} size={32} rim />
+              </Box>
+            </Tooltip>
+          ) : (
+            <NavPlayerCard username={player?.username ?? ""} avatarKey={player?.avatarKey} />
+          )}
+          {/* The expanded card, popped out beside the collapsed rail. */}
+          <Popover
+            open={Boolean(profileAnchor)}
+            anchorEl={profileAnchor}
+            onClose={() => setProfileAnchor(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+            slotProps={{
+              paper: {
+                // Transparent: the card is a GamePanel with its own surface/border,
+                // and its medallion overflows the top — so don't clip or double-frame.
+                sx: { overflow: "visible", background: "transparent", boxShadow: "none", ml: "12px", width: 220 },
+              },
             }}
           >
-            {collapsed ? (
-              <PlayerAvatar username={player?.username ?? ""} avatarKey={player?.avatarKey} size={32} />
-            ) : (
-              <PlayerBadge
-                username={player?.username ?? ""}
-                avatarKey={player?.avatarKey}
-                rating={player?.rating}
-                size={32}
-              />
-            )}
-          </Stack>
+            <NavPlayerCard username={player?.username ?? ""} avatarKey={player?.avatarKey} alwaysOpen />
+          </Popover>
           <Stack
             direction={collapsed ? "column" : "row"}
             sx={{
@@ -499,16 +561,36 @@ export default function NavBar() {
           </Stack>
         </Stack>
       ) : (
-        <Stack direction="column" sx={{ gap: "10px", marginLeft: "10px", marginRight: "10px" }}>
-          <Button id="login-button" type="primary" label="Log In" onClick={() => setLoginOpen(true)} />
+        <Stack direction="column" sx={{ gap: "10px", marginLeft: "10px", marginRight: "10px", flexShrink: 0 }}>
+          {/* NO CREST ON EITHER, and that is the point rather than an omission.
+              Every row above these carries one, and so does Help below, because
+              they are DESTINATIONS in a scanned list. These two are actions. The
+              missing crest is what keeps them from reading as two more places to
+              go — and there is no login or signup crest in the set anyway, so one
+              would have to be a generic glyph restating the label.
+
+              LOG IN TAKES THE PRIMARY, not Sign Up. This rail is persistent app
+              chrome rather than an acquisition surface — the people who see it
+              most are returning users, and the primary belongs on the action
+              they came to take. It also sits in the top slot, which is where a
+              vertical stack puts its primary. */}
+          <GameButton
+            id="login-button"
+            variant="primary"
+            block
+            onClick={() => setLoginOpen(true)}
+          >
+            Log In
+          </GameButton>
           <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} />
-          <Button
+          <GameButton
             id="signup-button"
-            type="primary"
-            style={{ backgroundColor: CTA_SECONDARY }}
-            label="Sign Up"
+            variant="secondary"
+            block
             onClick={() => setSignUpOpen(true)}
-          />
+          >
+            Sign Up
+          </GameButton>
           <SignUpDialog open={signUpOpen} onClose={() => setSignUpOpen(false)} />
           <NavLink
             to={"/help"}
