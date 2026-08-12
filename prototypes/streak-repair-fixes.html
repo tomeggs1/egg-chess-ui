@@ -1,0 +1,208 @@
+<!doctype html>
+<!-- Verifying the two reported problems: the offer no longer floats in the clipped streak slot,
+     and the day that broke the streak is now marked in the calendar before repairing. -->
+<html lang="en"><head><meta charset="utf-8" /><title>Streak repair fixes</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<style>
+  :root {
+    --surface-800: #211c17;
+    --surface-700: #2c251e;
+    --text-primary: #f2e9d8;
+    --text-muted: #9a8b74;
+    --disabled-text: #b18943;
+    /* BUTTON_FRAME, source px. These MUST carry units: the real GameButton
+       computes px strings in JS, and a unitless calc() here is invalid and
+       silently kills the whole background shorthand. */
+    --cap: 31px; --mid: 248px; --fade: 48px; --pad-x: 30px; --icon: 30px; --font: 30px;
+    --min-w: 120px;
+  }
+  body {
+    margin: 0; padding: 40px;
+    background: var(--surface-800);
+    color: var(--text-primary);
+    font-family: 'EB Garamond', Georgia, serif;
+  }
+  h1 { font-family: 'Cinzel', serif; font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--text-muted); font-size: 13px; margin: 0 0 28px; max-width: 760px; line-height: 1.5; }
+  .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-bottom: 10px; }
+  .caption { color: var(--text-muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; width: 210px; }
+  section { margin-bottom: 34px; }
+  .sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 12px; }
+  .panel { background: var(--surface-700); padding: 20px 22px; border-radius: 2px; display: inline-block; }
+  .hintnote { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
+
+  /* ---- GameButton, transcribed ---- */
+  .gb {
+    position: relative; isolation: isolate;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 0.55em;
+    border: none; border-radius: 0; background: none; box-shadow: none;
+    font-family: 'Cinzel', serif; font-weight: 400;
+    letter-spacing: 0.09em; line-height: 1; white-space: nowrap;
+    color: var(--text-primary);
+    text-shadow: 0 1px rgba(255,255,255,.25), 0 -1px rgba(0,0,0,.35);
+    cursor: pointer;
+    /* per-size, set below */
+    height: var(--h);
+    min-width: calc(var(--min-w) * var(--s));
+    padding: 0 calc(var(--pad-x) * var(--s));
+    font-size: calc(var(--font) * var(--s));
+  }
+  .gb.small  { --h: 34px; --s: calc(34 / 79); }
+  .gb.medium { --h: 42px; --s: calc(42 / 79); }
+  .gb.large  { --h: 52px; --s: calc(52 / 79); }
+
+  .gb .art { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: filter .15s ease; }
+  .gb .art {
+    --c: calc(var(--cap) * var(--s));
+    --n: calc(var(--mid) * var(--s));
+    --f: calc(var(--fade) * var(--s));
+    background:
+      var(--gb-l) left center / var(--c) 100% no-repeat,
+      var(--gb-r) right center / var(--c) 100% no-repeat,
+      var(--gb-ml) calc(var(--c) - 1px) center / calc(100% - 2 * var(--c) + 2px) 100% no-repeat;
+  }
+  .gb .art::before, .gb .art::after {
+    content: ""; position: absolute; top: 0; bottom: 0;
+    left: calc(var(--c) - 1px); right: calc(var(--c) - 1px);
+    background-repeat: no-repeat; background-size: var(--n) 100%;
+  }
+  .gb .art::before {
+    --gb-y: min(100%, var(--n));
+    background-image: var(--gb-ml); background-position: left center;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+            mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+  }
+  .gb .art::after {
+    --gb-x: max(50%, calc(100% - var(--n)));
+    background-image: var(--gb-mr); background-position: right center;
+    -webkit-mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+            mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+  }
+  .gb img { height: calc(var(--icon) * var(--s)); width: auto; display: block; }
+  .gb .smalls { font-size: 0.8em; }        /* capsRatio */
+
+  .secondary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-default-mid-right.webp);
+  }
+  .primary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-primary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-primary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-primary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-primary-default-mid-right.webp);
+  }
+  .primary { color: #000; font-weight: 600; }
+  .disabled .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-disabled-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-disabled-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-disabled-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-disabled-mid-right.webp);
+  }
+  .disabled { color: var(--disabled-text); text-shadow: 0 1px 2px rgba(0,0,0,.7), 0 0 3px rgba(0,0,0,.5); }
+  .disabled img { opacity: .55; filter: saturate(.5); }
+
+  /* GemCost. The rise is an optical correction: align-items centres boxes, and a
+     caps label's ink sits above its box centre because line-height:1 reserves
+     descender space the capitals never use. Measured at 0.047em across all three
+     sizes; see prototypes/_gem-align-pixels.html. */
+  .cost { display: inline-flex; align-items: center; gap: 0.28em; line-height: 1; }
+  .cost img { transform: translateY(-0.05em); }
+
+  .col { display:flex; gap:34px; align-items:flex-start; flex-wrap:wrap; }
+  .sidecol { width:300px; display:flex; flex-direction:column; gap:16px; }
+  .gp { background:#211c17; border:1px solid #3a3128; box-shadow: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55); padding:14px; }
+  .flame { height:52px; width:auto; display:block; flex:0 0 auto; filter:grayscale(.7) brightness(.8); }
+  .ttl { color:#c9a227; font-family:'Cinzel',serif; font-weight:700; font-size:1rem; }
+  .sub2 { color:#c3b39a; font-size:.85rem; margin-top:3px; }
+  .rowflex { display:flex; align-items:center; gap:12px; }
+  .fine { color:#9a8b74; font-size:.72rem; line-height:1.4; margin-top:8px; }
+  .gb.block { width:100%; margin-top:10px; }
+  .ph { color:#f2e9d8; font-weight:700; font-size:1.05rem; }
+  .kv { display:flex; justify-content:space-between; color:#c3b39a; font-size:.85rem; margin-top:6px; }
+  .kv span:first-child { color:#9a8b74; }
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .cell { min-height:42px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+          padding-top:5px; gap:2px; border-radius:8px; border:1px solid #4e4133; font-size:.72rem; font-weight:600;
+          color:#c3b39a; font-family:'EB Garamond',serif; }
+  .cell.solved { color:#f2e9d8; }
+  .cell.missed { color:#9a8b74; }
+  .cell.breakday { border:1px dashed #c0553f; }
+  .cell.repaired { border:1px dashed #1d4a92; }
+  .cell.today { border:2px solid #c9a227; }
+  .cell img { width:13px; height:13px; display:block; }
+  .chk { width:13px; height:13px; border-radius:50%; background:#6f9e4c; }
+  .wk { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; color:#9a8b74; font-size:.68rem; text-align:center; margin-bottom:4px; }
+</style></head><body>
+<h1>Fixes: offer placement + the break day in the calendar</h1>
+<p class="note">
+  LEFT: the offer now renders in flow at the top of the scrolling side column, so its height is
+  unconstrained &mdash; it can no longer be clipped by the sliver of header space the streak block floats in.
+  RIGHT: the day that broke the streak, before and after repairing.
+</p>
+
+<div class="col">
+  <div>
+    <p class="sub">Side column, offer in flow</p>
+    <div class="sidecol">
+      <div class="gp">
+        <div class="rowflex">
+          <img class="flame" src="../src/assets/images/streak-icon.png" alt="" />
+          <div>
+            <div class="ttl">Your streak broke</div>
+            <div class="sub2">You missed Aug 11. Buy that day back to keep the streak alive.</div>
+          </div>
+        </div>
+        <button class="gb medium primary block"><i class="art"></i><span>R<span class="smalls">epair</span> S<span class="smalls">treak</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:16px" />30</span></button>
+        <p class="fine">Only today, and one repair left this month.</p>
+      </div>
+      <div class="gp">
+        <div class="ph">Today&rsquo;s puzzle</div>
+        <div class="kv"><span>Difficulty</span><span>Expert</span></div>
+        <div class="kv"><span>Theme</span><span>Back Rank Mate</span></div>
+        <div class="kv"><span>Hints used</span><span>0</span></div>
+      </div>
+      <div class="gp"><div class="ph">History</div></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="sub">Calendar &mdash; BEFORE repair (break day marked)</p>
+    <div class="gp" style="width:300px">
+      <div class="wk"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+      <div class="cal">
+        <div class="cell missed">5</div><div class="cell missed">6</div><div class="cell missed">7</div>
+        <div class="cell missed">8</div><div class="cell solved">9<div class="chk"></div></div>
+        <div class="cell solved">10<div class="chk"></div></div>
+        <div class="cell solved breakday">11<div class="chk"></div></div>
+      </div>
+      <div class="cal" style="margin-top:4px">
+        <div class="cell solved today">12<div class="chk"></div></div>
+      </div>
+      <p class="fine">
+        Dashed RED = the gap that broke the run. Here Aug 11 also shows a check, because in the test
+        setup it was solved LATE &mdash; a solve that doesn&rsquo;t count toward the streak.
+      </p>
+    </div>
+
+    <p class="sub" style="margin-top:20px">Calendar &mdash; AFTER repair</p>
+    <div class="gp" style="width:300px">
+      <div class="wk"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+      <div class="cal">
+        <div class="cell missed">5</div><div class="cell missed">6</div><div class="cell missed">7</div>
+        <div class="cell missed">8</div><div class="cell solved">9<div class="chk"></div></div>
+        <div class="cell solved">10<div class="chk"></div></div>
+        <div class="cell repaired">11<img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:13px" /></div>
+      </div>
+      <div class="cal" style="margin-top:4px">
+        <div class="cell solved today">12<div class="chk"></div></div>
+      </div>
+      <p class="fine">Same dash, recoloured from the break to gem-blue, with the gem replacing the check.</p>
+    </div>
+  </div>
+</div>
+</body></html>

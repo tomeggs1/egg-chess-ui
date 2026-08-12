@@ -6,6 +6,7 @@ import {
   requestPuzzleHint,
   submitPuzzleMove,
 } from "../api/puzzles";
+import { useSetGemBalance } from "./useGems";
 
 export const dailyPuzzleKeys = {
   today: ["dailyPuzzle", "today"] as const,
@@ -38,8 +39,12 @@ export function useSubmitPuzzleMove(date: string | null = null) {
 
 /** Request a hint (the piece to move) for the current position. */
 export function useRequestPuzzleHint(date: string | null = null) {
+  const setGemBalance = useSetGemBalance();
   return useMutation({
     mutationFn: () => requestPuzzleHint(date ?? undefined),
+    // A hint costs Gems, and the response carries the balance it left — the whole
+    // reason it does, so the counter can update without a refetch per reveal.
+    onSuccess: (hint) => setGemBalance(hint.gemBalance),
   });
 }
 

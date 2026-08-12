@@ -243,6 +243,13 @@ export function GameButton({
             textShadow: f.disabledShadow,
           },
           "&.Mui-disabled .GameButton-art": slices(variant, "disabled"),
+          // Mute the icon with the label. The plaque and the text both go dead in
+          // the disabled state, and raster art left at full strength then reads as
+          // the one live thing on a dead button — very obvious with the saturated
+          // blue of the gem cost. Saturation comes down further than opacity
+          // because the crests are gold: dimming alone leaves them looking merely
+          // darker rather than inactive.
+          "&.Mui-disabled img": { opacity: 0.5, filter: "saturate(0.45)" },
 
           // Height only, both for raster crests and for SVG icons — `width:
           // auto` resolves off the intrinsic ratio in both cases, and pinning

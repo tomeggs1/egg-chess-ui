@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { AcademyMasteryBand } from "../components/AcademyMasteryBand";
 import { AcademyResumeBanner } from "../components/AcademyResumeBanner";
 import { AcademyPathCards } from "../components/AcademyPathCards";
+import { PuzzleRatingPlaque } from "../components/PuzzleRatingPlaque";
 import { useAuth } from "../auth/AuthContext";
 import { useAcademyOverview } from "../hooks/useAcademy";
 import { ACADEMY_SESSION_PATH } from "../data/academyHalls";
@@ -56,6 +57,17 @@ export default function PuzzleAcademyPage() {
             Train. Master. Become Unstoppable. Earn mastery across 55 themes in 10-puzzle sessions.
           </Typography>
         </Box>
+        {/* Right-aligned via ml:auto rather than a spacer, and only once the overview lands —
+            a placeholder rating would be a number the player might believe. */}
+        {overview && (
+          <Box sx={{ ml: "auto", flexShrink: 0, display: { xs: "none", sm: "block" } }}>
+            <PuzzleRatingPlaque
+              rating={overview.puzzleRating}
+              puzzlesRated={overview.puzzlesRated}
+              provisional={overview.puzzleRatingProvisional}
+            />
+          </Box>
+        )}
       </Stack>
 
       <Box sx={{ mt: 3 }}>

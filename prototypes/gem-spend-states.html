@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  Spend states for the gem-priced hint buttons: affordable, zero balance, and the daily's
+  free-past-the-cap case. Button CSS is the same transcription used by gem-hint-button.html.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gem spend states</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<style>
+  :root {
+    --surface-800: #211c17;
+    --surface-700: #2c251e;
+    --text-primary: #f2e9d8;
+    --text-muted: #9a8b74;
+    --disabled-text: #b18943;
+    /* BUTTON_FRAME, source px. These MUST carry units: the real GameButton
+       computes px strings in JS, and a unitless calc() here is invalid and
+       silently kills the whole background shorthand. */
+    --cap: 31px; --mid: 248px; --fade: 48px; --pad-x: 30px; --icon: 30px; --font: 30px;
+    --min-w: 120px;
+  }
+  body {
+    margin: 0; padding: 40px;
+    background: var(--surface-800);
+    color: var(--text-primary);
+    font-family: 'EB Garamond', Georgia, serif;
+  }
+  h1 { font-family: 'Cinzel', serif; font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--text-muted); font-size: 13px; margin: 0 0 28px; max-width: 760px; line-height: 1.5; }
+  .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-bottom: 10px; }
+  .caption { color: var(--text-muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; width: 210px; }
+  section { margin-bottom: 34px; }
+  .sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 12px; }
+  .panel { background: var(--surface-700); padding: 20px 22px; border-radius: 2px; display: inline-block; }
+  .hintnote { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
+
+  /* ---- GameButton, transcribed ---- */
+  .gb {
+    position: relative; isolation: isolate;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 0.55em;
+    border: none; border-radius: 0; background: none; box-shadow: none;
+    font-family: 'Cinzel', serif; font-weight: 400;
+    letter-spacing: 0.09em; line-height: 1; white-space: nowrap;
+    color: var(--text-primary);
+    text-shadow: 0 1px rgba(255,255,255,.25), 0 -1px rgba(0,0,0,.35);
+    cursor: pointer;
+    /* per-size, set below */
+    height: var(--h);
+    min-width: calc(var(--min-w) * var(--s));
+    padding: 0 calc(var(--pad-x) * var(--s));
+    font-size: calc(var(--font) * var(--s));
+  }
+  .gb.small  { --h: 34px; --s: calc(34 / 79); }
+  .gb.medium { --h: 42px; --s: calc(42 / 79); }
+  .gb.large  { --h: 52px; --s: calc(52 / 79); }
+
+  .gb .art { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: filter .15s ease; }
+  .gb .art {
+    --c: calc(var(--cap) * var(--s));
+    --n: calc(var(--mid) * var(--s));
+    --f: calc(var(--fade) * var(--s));
+    background:
+      var(--gb-l) left center / var(--c) 100% no-repeat,
+      var(--gb-r) right center / var(--c) 100% no-repeat,
+      var(--gb-ml) calc(var(--c) - 1px) center / calc(100% - 2 * var(--c) + 2px) 100% no-repeat;
+  }
+  .gb .art::before, .gb .art::after {
+    content: ""; position: absolute; top: 0; bottom: 0;
+    left: calc(var(--c) - 1px); right: calc(var(--c) - 1px);
+    background-repeat: no-repeat; background-size: var(--n) 100%;
+  }
+  .gb .art::before {
+    --gb-y: min(100%, var(--n));
+    background-image: var(--gb-ml); background-position: left center;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+            mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+  }
+  .gb .art::after {
+    --gb-x: max(50%, calc(100% - var(--n)));
+    background-image: var(--gb-mr); background-position: right center;
+    -webkit-mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+            mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+  }
+  .gb img { height: calc(var(--icon) * var(--s)); width: auto; display: block; }
+  .gb .smalls { font-size: 0.8em; }        /* capsRatio */
+
+  .secondary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-default-mid-right.webp);
+  }
+  .primary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-primary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-primary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-primary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-primary-default-mid-right.webp);
+  }
+  .primary { color: #000; font-weight: 600; }
+  .disabled .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-disabled-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-disabled-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-disabled-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-disabled-mid-right.webp);
+  }
+  .disabled { color: var(--disabled-text); text-shadow: 0 1px 2px rgba(0,0,0,.7), 0 0 3px rgba(0,0,0,.5); }
+  .disabled img { opacity: .55; filter: saturate(.5); }
+
+  /* GemCost. The rise is an optical correction: align-items centres boxes, and a
+     caps label's ink sits above its box centre because line-height:1 reserves
+     descender space the capitals never use. Measured at 0.047em across all three
+     sizes; see prototypes/_gem-align-pixels.html. */
+  .cost { display: inline-flex; align-items: center; gap: 0.28em; line-height: 1; }
+  .cost img { transform: translateY(-0.05em); }
+
+  .row { align-items: flex-start; }
+  .caption { padding-top: 12px; }
+  .hintnote { margin: 6px 0 0; }
+  .dlgrow .cost img { height:18px; }
+  .dlgrow { display:flex; align-items:center; justify-content:space-between; gap:12px;
+            padding:12px; border-radius:8px; background:#0e0c0a; border:1px solid #4e4133;
+            font-size:0.85rem; color:#c3b39a; }
+  .gb.small + .gb.small { margin-left: 12px; }
+</style>
+</head>
+<body>
+
+<h1>Spend states — hint buttons at zero gems</h1>
+<p class="note">
+  Three questions: does a price on a DISABLED button read as "what you need" or as a broken control;
+  does the affordability caption replace the rating caption cleanly; and is it obvious that nothing
+  is actually blocked (the daily allows unlimited tries, the Academy's Skip is free).
+</p>
+
+<section>
+  <p class="sub">Daily puzzle — <code>medium</code></p>
+  <div class="panel">
+    <div class="row">
+      <span class="caption">Can afford</span>
+      <div>
+        <button class="gb medium secondary"><i class="art"></i><span>H<span class="smalls">int</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1</span></button>
+        <p class="hintnote">Counts as a loss for your puzzle rating</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="caption">Zero balance</span>
+      <div>
+        <button class="gb medium secondary disabled"><i class="art"></i><span>H<span class="smalls">int</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1</span></button>
+        <p class="hintnote">Not enough gems for a hint &mdash; you can still keep trying</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="caption">Past the charge cap<br>(free, so never blocked)</span>
+      <div>
+        <button class="gb medium secondary"><i class="art"></i><span>H<span class="smalls">int</span></span></button>
+        <p class="hintnote">&nbsp;</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <p class="sub">Academy session — <code>small</code>. Skip is never gated on the balance.</p>
+  <div class="panel">
+    <div class="row">
+      <span class="caption">Can afford</span>
+      <div>
+        <button class="gb small secondary"><i class="art"></i><span>H<span class="smalls">int</span>: P<span class="smalls">iece</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1</span></button>
+        <button class="gb small secondary"><i class="art"></i><span>S<span class="smalls">kip</span></span></button>
+        <p class="hintnote">Either one counts this puzzle as a loss for your puzzle rating</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="caption">Zero balance</span>
+      <div>
+        <button class="gb small secondary disabled"><i class="art"></i><span>H<span class="smalls">int</span>: P<span class="smalls">iece</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1</span></button>
+        <button class="gb small secondary"><i class="art"></i><span>S<span class="smalls">kip</span></span></button>
+        <p class="hintnote">Not enough gems for a hint &mdash; skipping is still free</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <p class="sub">The one-time explainer's new cost row (<code>PuzzleRatingCostDialog</code>)</p>
+  <div class="panel" style="max-width:400px">
+    <div class="dlgrow">
+      <span>Each hint you reveal also costs</span>
+      <span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1</span>
+    </div>
+    <p class="hintnote" style="margin-top:14px">
+      Your mastery points and XP are unaffected. You won&rsquo;t see this message again.
+    </p>
+  </div>
+</section>
+
+</body>
+</html>

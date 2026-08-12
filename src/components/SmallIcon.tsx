@@ -1,4 +1,5 @@
 import FriendsSmall from "../assets/images/small-icons/friends-small.webp";
+import GemSmall from "../assets/images/small-icons/gem-small.webp";
 import LearnSmall from "../assets/images/small-icons/learn-small.webp";
 import MessagesSmall from "../assets/images/small-icons/messages-small.webp";
 import NotificationsSmall from "../assets/images/small-icons/notifications-small.webp";
@@ -8,8 +9,7 @@ import RankingsSmall from "../assets/images/small-icons/rankings-small.webp";
 import SettingsSmall from "../assets/images/small-icons/settings-small.webp";
 
 /**
- * Painted crests for the nav bar, deliberately OUTSIDE the icon framework in
- * `src/icons`.
+ * Painted crests, deliberately OUTSIDE the icon framework in `src/icons`.
  *
  * That framework exists to make monochrome glyphs tintable and to give them a
  * shared gradient treatment. These are finished raster art with their own
@@ -19,9 +19,15 @@ import SettingsSmall from "../assets/images/small-icons/settings-small.webp";
  *
  * Every source is squared and centred to a common canvas, so one size renders
  * them all consistently without per-icon nudging.
+ *
+ * Mostly nav crests, plus `gem` — the Gems currency mark. It lives here rather
+ * than in `src/icons` for exactly the same reason as the crests: it is finished
+ * art whose blue IS its meaning (the reserved currency hue), so tinting it would
+ * destroy the thing it communicates.
  */
 const ART = {
   friends: FriendsSmall,
+  gem: GemSmall,
   learn: LearnSmall,
   messages: MessagesSmall,
   notifications: NotificationsSmall,

@@ -23,6 +23,8 @@ import { useAuth } from "../../auth/AuthContext";
 import { useGame } from "../../hooks/useGame";
 import { PlayerAvatar } from "../PlayerAvatar";
 import { NavPlayerCard } from "../NavPlayerCard";
+import { GemBalance } from "../GemBalance";
+import { ProgressDialog } from "../ProgressDialog";
 import { Menu } from "../Menu";
 import { Box, IconButton, Popover, Tooltip } from "@mui/material";
 import StartGameDialog from "../StartGameDialog";
@@ -92,6 +94,7 @@ export default function NavBar() {
   // When the rail is collapsed, clicking the avatar opens the expanded player
   // card in a popover anchored here (there's no room to expand inline).
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
+  const [gemLedgerOpen, setGemLedgerOpen] = useState(false);
   // Collapsed (icon-rail) preference, persisted. Gated on auth so signed-out
   // users always get the full-width bar regardless of the stored value.
   const [collapsedPref, setCollapsedPref] = useState<boolean>(() => {
@@ -471,6 +474,20 @@ export default function NavBar() {
       </Stack>
       {isAuthenticated ? (
         <Stack direction="column" sx={{ gap: "10px", flexShrink: 0 }}>
+          {/* Gems, ABOVE the player card rather than below it. The card is the
+              anchor of this corner and its medallion already spills above its own
+              panel, so a row underneath would land between the card and the rail's
+              bottom edge and read as an orphan. Always rendered — see GemBalance
+              for why it is never hidden or dimmed. */}
+          <Box sx={{ paddingLeft: collapsed ? "6px" : "10px", paddingRight: collapsed ? "6px" : "10px" }}>
+            <GemBalance collapsed={collapsed} onClick={() => setGemLedgerOpen(true)} />
+          </Box>
+          {/* A SECOND ProgressDialog instance, opened straight onto the gem ledger.
+              NavPlayerCard owns its own for "View Progress", and that card is rendered
+              twice (in the rail and inside the collapsed-rail popover) with per-instance
+              state — so hoisting one shared dialog would mean threading state through
+              both. An unopened dialog fetches nothing, so the duplicate costs nothing. */}
+          <ProgressDialog open={gemLedgerOpen} onClose={() => setGemLedgerOpen(false)} initialTab="gems" />
           {collapsed ? (
             <Tooltip title="Profile" placement="right">
               <Box

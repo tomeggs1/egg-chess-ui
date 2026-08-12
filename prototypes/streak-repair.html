@@ -1,0 +1,225 @@
+<!doctype html>
+<!-- Streak repair: the offer states, and how a repaired day reads in the calendar.
+     Button CSS is the transcription verified in gem-hint-button.html. -->
+<html lang="en"><head><meta charset="utf-8" /><title>Streak repair</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<style>
+  :root {
+    --surface-800: #211c17;
+    --surface-700: #2c251e;
+    --text-primary: #f2e9d8;
+    --text-muted: #9a8b74;
+    --disabled-text: #b18943;
+    /* BUTTON_FRAME, source px. These MUST carry units: the real GameButton
+       computes px strings in JS, and a unitless calc() here is invalid and
+       silently kills the whole background shorthand. */
+    --cap: 31px; --mid: 248px; --fade: 48px; --pad-x: 30px; --icon: 30px; --font: 30px;
+    --min-w: 120px;
+  }
+  body {
+    margin: 0; padding: 40px;
+    background: var(--surface-800);
+    color: var(--text-primary);
+    font-family: 'EB Garamond', Georgia, serif;
+  }
+  h1 { font-family: 'Cinzel', serif; font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--text-muted); font-size: 13px; margin: 0 0 28px; max-width: 760px; line-height: 1.5; }
+  .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-bottom: 10px; }
+  .caption { color: var(--text-muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; width: 210px; }
+  section { margin-bottom: 34px; }
+  .sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 12px; }
+  .panel { background: var(--surface-700); padding: 20px 22px; border-radius: 2px; display: inline-block; }
+  .hintnote { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
+
+  /* ---- GameButton, transcribed ---- */
+  .gb {
+    position: relative; isolation: isolate;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 0.55em;
+    border: none; border-radius: 0; background: none; box-shadow: none;
+    font-family: 'Cinzel', serif; font-weight: 400;
+    letter-spacing: 0.09em; line-height: 1; white-space: nowrap;
+    color: var(--text-primary);
+    text-shadow: 0 1px rgba(255,255,255,.25), 0 -1px rgba(0,0,0,.35);
+    cursor: pointer;
+    /* per-size, set below */
+    height: var(--h);
+    min-width: calc(var(--min-w) * var(--s));
+    padding: 0 calc(var(--pad-x) * var(--s));
+    font-size: calc(var(--font) * var(--s));
+  }
+  .gb.small  { --h: 34px; --s: calc(34 / 79); }
+  .gb.medium { --h: 42px; --s: calc(42 / 79); }
+  .gb.large  { --h: 52px; --s: calc(52 / 79); }
+
+  .gb .art { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: filter .15s ease; }
+  .gb .art {
+    --c: calc(var(--cap) * var(--s));
+    --n: calc(var(--mid) * var(--s));
+    --f: calc(var(--fade) * var(--s));
+    background:
+      var(--gb-l) left center / var(--c) 100% no-repeat,
+      var(--gb-r) right center / var(--c) 100% no-repeat,
+      var(--gb-ml) calc(var(--c) - 1px) center / calc(100% - 2 * var(--c) + 2px) 100% no-repeat;
+  }
+  .gb .art::before, .gb .art::after {
+    content: ""; position: absolute; top: 0; bottom: 0;
+    left: calc(var(--c) - 1px); right: calc(var(--c) - 1px);
+    background-repeat: no-repeat; background-size: var(--n) 100%;
+  }
+  .gb .art::before {
+    --gb-y: min(100%, var(--n));
+    background-image: var(--gb-ml); background-position: left center;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+            mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+  }
+  .gb .art::after {
+    --gb-x: max(50%, calc(100% - var(--n)));
+    background-image: var(--gb-mr); background-position: right center;
+    -webkit-mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+            mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+  }
+  .gb img { height: calc(var(--icon) * var(--s)); width: auto; display: block; }
+  .gb .smalls { font-size: 0.8em; }        /* capsRatio */
+
+  .secondary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-default-mid-right.webp);
+  }
+  .primary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-primary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-primary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-primary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-primary-default-mid-right.webp);
+  }
+  .primary { color: #000; font-weight: 600; }
+  .disabled .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-disabled-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-disabled-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-disabled-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-disabled-mid-right.webp);
+  }
+  .disabled { color: var(--disabled-text); text-shadow: 0 1px 2px rgba(0,0,0,.7), 0 0 3px rgba(0,0,0,.5); }
+  .disabled img { opacity: .55; filter: saturate(.5); }
+
+  /* GemCost. The rise is an optical correction: align-items centres boxes, and a
+     caps label's ink sits above its box centre because line-height:1 reserves
+     descender space the capitals never use. Measured at 0.047em across all three
+     sizes; see prototypes/_gem-align-pixels.html. */
+  .cost { display: inline-flex; align-items: center; gap: 0.28em; line-height: 1; }
+  .cost img { transform: translateY(-0.05em); }
+
+  .col { display:flex; gap:26px; align-items:flex-start; flex-wrap:wrap; }
+  .slot { width:300px; }
+  .gp { background:#211c17; border:1px solid #3a3128; box-shadow: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55); padding:14px; }
+  .flame { height:52px; width:auto; display:block; flex:0 0 auto; }
+  .flame.dim { filter:grayscale(.7) brightness(.8); }
+  .ttl { color:#c9a227; font-family:'Cinzel',serif; font-weight:700; font-size:1rem; }
+  .sub2 { color:#c3b39a; font-size:.85rem; margin-top:3px; }
+  .rowflex { display:flex; align-items:center; gap:12px; }
+  .fine { color:#9a8b74; font-size:.72rem; line-height:1.4; margin-top:8px; }
+  .fine.err { color:#c0553f; }
+  .gb.block { width:100%; margin-top:10px; }
+  /* calendar */
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; width:300px; }
+  .cell { min-height:42px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+          padding-top:5px; gap:2px; border-radius:8px; border:1px solid #4e4133; font-size:.72rem; font-weight:600;
+          color:#c3b39a; font-family:'EB Garamond',serif; }
+  .cell.solved { color:#f2e9d8; }
+  .cell.inprog { border-color:#d98e2b; color:#d98e2b; }
+  .cell.missed { color:#9a8b74; }
+  .cell.repaired { border:1px dashed #1d4a92; color:#c3b39a; }
+  .cell.today { border:2px solid #c9a227; }
+  .cell img { width:13px; height:13px; display:block; }
+  .chk { width:13px; height:13px; border-radius:50%; background:#6f9e4c; }
+  .legend { display:flex; gap:16px; margin-top:10px; color:#9a8b74; font-size:.72rem; align-items:center; flex-wrap:wrap; }
+  .legend span { display:inline-flex; align-items:center; gap:5px; }
+</style></head>
+<body>
+<h1>Streak repair</h1>
+<p class="note">
+  The offer takes the streak block's slot — only one of the two is ever relevant, and a broken streak
+  has no count worth celebrating. It does NOT wait for today to be solved: the window closes at
+  midnight, so it has to be visible from the moment the page opens.
+</p>
+
+<div class="col">
+  <div class="slot">
+    <p class="sub">Offer — can afford</p>
+    <div class="gp">
+      <div class="rowflex">
+        <img class="flame dim" src="../src/assets/images/streak-icon.png" alt="" />
+        <div>
+          <div class="ttl">Your streak broke</div>
+          <div class="sub2">You missed Aug 11. Buy that day back to keep the streak alive.</div>
+        </div>
+      </div>
+      <button class="gb medium primary block"><i class="art"></i><span>R<span class="smalls">epair</span> S<span class="smalls">treak</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:16px" />30</span></button>
+      <p class="fine">Only today, and one repair left this month.</p>
+    </div>
+  </div>
+
+  <div class="slot">
+    <p class="sub">Offer — can't afford</p>
+    <div class="gp">
+      <div class="rowflex">
+        <img class="flame dim" src="../src/assets/images/streak-icon.png" alt="" />
+        <div>
+          <div class="ttl">Your streak broke</div>
+          <div class="sub2">You missed Aug 11. Buy that day back to keep the streak alive.</div>
+        </div>
+      </div>
+      <button class="gb medium primary block disabled"><i class="art"></i><span>R<span class="smalls">epair</span> S<span class="smalls">treak</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:16px" />30</span></button>
+      <p class="fine">You need 30 gems. Only today.</p>
+    </div>
+  </div>
+
+  <div class="slot">
+    <p class="sub">After repairing (in place)</p>
+    <div class="gp">
+      <div class="rowflex">
+        <img class="flame" src="../src/assets/images/streak-icon.png" alt="" />
+        <div>
+          <div class="ttl">Streak restored</div>
+          <div class="sub2">Back to 3 days. Don&rsquo;t miss today.</div>
+        </div>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:18px">Error (window closed under us)</p>
+    <div class="gp">
+      <div class="rowflex">
+        <img class="flame dim" src="../src/assets/images/streak-icon.png" alt="" />
+        <div><div class="ttl">Your streak broke</div><div class="sub2">You missed Aug 11.</div></div>
+      </div>
+      <button class="gb medium primary block"><i class="art"></i><span>R<span class="smalls">epair</span> S<span class="smalls">treak</span></span><span class="cost"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:16px" />30</span></button>
+      <p class="fine err">Nothing to repair &mdash; 2026-08-11 already counts toward your streak</p>
+    </div>
+  </div>
+
+  <div class="slot" style="width:320px">
+    <p class="sub">Calendar — a repaired day beside the rest</p>
+    <div class="cal">
+      <div class="cell solved">7<div class="chk"></div></div>
+      <div class="cell inprog">8</div>
+      <div class="cell solved">9<div class="chk"></div></div>
+      <div class="cell solved">10<div class="chk"></div></div>
+      <div class="cell repaired">11<img src="../src/assets/images/small-icons/gem-small.webp" alt="" style="height:13px" /></div>
+      <div class="cell today">12</div>
+      <div class="cell missed">13</div>
+    </div>
+    <div class="legend">
+      <span><span class="chk"></span> solved</span>
+      <span><span style="width:13px;height:13px;border:1px dashed #1d4a92;display:inline-block"></span> repaired</span>
+      <span><span style="width:13px;height:13px;border:1px solid #d98e2b;display:inline-block"></span> in progress</span>
+    </div>
+    <p class="fine">
+      Dashed + gem, never the green check: the day counts for the streak but was never solved, and
+      a check would misreport the player&rsquo;s record.
+    </p>
+  </div>
+</div>
+</body></html>

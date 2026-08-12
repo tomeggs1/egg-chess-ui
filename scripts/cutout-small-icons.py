@@ -26,6 +26,12 @@ obvious.
 
 Finally each icon is trimmed to its own content and padded to a common square,
 so they can all be rendered at one size in the nav without per-icon nudging.
+
+A source that ALREADY has an alpha channel skips steps 1-3 entirely and is only
+squared. Running the cutout over it would be actively destructive: `cut` reads
+the file as RGB, so the transparent surround would be read as whatever colour
+sits under it and the background estimate would be taken from pixels that aren't
+there. Art that arrives pre-cut (the gem, for one) just needs the common canvas.
 """
 
 import pathlib
@@ -164,14 +170,35 @@ def square(im):
     return canvas, box, art.size
 
 
+def already_cut(path):
+    """Whether the source arrived with a real alpha channel already.
+
+    "Has an A band" is not enough — a screenshot crop saved as RGBA is fully
+    opaque. What marks a pre-cut source is actual transparency at the border,
+    which is where a screenshot's background would otherwise be.
+    """
+    im = Image.open(path)
+    if "A" not in im.getbands():
+        return False
+    a = im.getchannel("A")
+    w, h = im.size
+    ring = [a.getpixel((x, y)) for x in range(w) for y in (0, h - 1)]
+    ring += [a.getpixel((x, y)) for y in range(h) for x in (0, w - 1)]
+    return sum(1 for v in ring if v < 8) > len(ring) * 0.5
+
+
 def main(preview_only=False):
     results = []
     for p in sorted(D.glob("*.png")):
-        cutout, bg, t0 = cut(p)
+        if already_cut(p):
+            cutout, bg, t0 = Image.open(p).convert("RGBA"), None, None
+        else:
+            cutout, bg, t0 = cut(p)
         final, box, art_size = square(cutout)
         results.append((p, final))
         opaque = sum(1 for a in final.getchannel("A").getdata() if a > 8)
-        print(f"  {p.stem:16} bg {bg}  tol {t0:4.1f}  "
+        origin = "pre-cut" if bg is None else f"bg {bg}  tol {t0:4.1f}"
+        print(f"  {p.stem:16} {origin}  "
               f"content {box[2]-box[0]}x{box[3]-box[1]} -> {art_size[0]}x{art_size[1]}  "
               f"({100*opaque/(CANVAS*CANVAS):4.1f}% of canvas)")
         if not preview_only:

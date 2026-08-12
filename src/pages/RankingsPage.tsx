@@ -5,9 +5,9 @@ import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useAuth } from "../auth/AuthContext";
 import { useGameCatalog } from "../data/GameCatalogContext";
 import RankingsEmblem from "../assets/images/rankings-large.webp";
-import { useRankings } from "../hooks/useRankings";
+import { usePuzzleRankings, useRankings } from "../hooks/useRankings";
 import { useXpLeaderboard } from "../hooks/useXp";
-import type { RankingSpeed } from "../api/rankings";
+import type { PuzzleRankingEntry, RankingSpeed } from "../api/rankings";
 import type { XpLeaderboardEntry } from "../api/xp";
 import { PlayerAvatar } from "../components/PlayerAvatar";
 import { FramedAvatar } from "../components/FramedAvatar";
@@ -39,7 +39,7 @@ const BOARD_TABS: { value: Board; label: string; icon: "play" | "puzzle" | "rank
 
 const BOARD_SUBTITLE: Record<Board, string> = {
   games: "Top players by Glicko rating. Players need at least 5 games in a pool to be ranked.",
-  puzzles: "A puzzle-skill leaderboard is on the way.",
+  puzzles: "Top solvers by puzzle rating — a skill measure, not a count. Rate 20 puzzles to be ranked.",
   experience: "The most experienced players, by total XP earned across the app.",
 };
 
@@ -65,6 +65,10 @@ const GAMES_ROW_GRID = {
   gap: "8px",
   px: "12px",
 };
+
+// The Puzzles board: same shape as Games (no speed dimension — puzzles are untimed), with
+// "Solved" in place of "Games" since a rated puzzle is counted once, ever.
+const PUZZLE_ROW_GRID = GAMES_ROW_GRID;
 
 // The Experience board: rank, player, Title, level, total XP.
 const XP_ROW_GRID = {
@@ -385,21 +389,132 @@ function ExperienceBoard() {
   );
 }
 
-// --- Puzzles board (coming soon) --------------------------------------------
+// --- Puzzles board (puzzle skill rating) ------------------------------------
 
-function PuzzlesComingSoon() {
+function PuzzleRow({ entry, isMe, separated }: { entry: PuzzleRankingEntry; isMe: boolean; separated?: boolean }) {
+  // rank 0 means "not on this board yet" — the server's signal that the player hasn't reached
+  // the rated-puzzle floor. A dash is honest where a number would imply a standing.
+  const ranked = entry.rank > 0;
   return (
-    <BoardCard>
-      <Stack sx={{ alignItems: "center", textAlign: "center", gap: 1, py: 7, px: 3 }}>
-        <SmallIcon name="puzzle" size={40} />
-        <Typography variant="h6" sx={{ fontWeight: 700, color: TEXT_PRIMARY }}>
-          Coming soon
-        </Typography>
-        <Typography variant="body2" sx={{ color: TEXT_SECONDARY, maxWidth: 420 }}>
-          A puzzle-skill leaderboard is in the works — ranking solvers by puzzle rating, not just volume.
+    <Box
+      sx={{
+        ...PUZZLE_ROW_GRID,
+        py: "10px",
+        borderBottom: `1px solid ${SURFACE_BORDER}`,
+        "&:last-of-type": { borderBottom: "none" },
+        borderTop: separated ? `2px solid ${SURFACE_BORDER}` : undefined,
+        backgroundColor: isMe ? "rgba(201,162,39,0.12)" : "transparent",
+      }}
+    >
+      <Typography sx={{ fontWeight: 700, color: ranked ? (RANK_COLOR[entry.rank] ?? TEXT_SECONDARY) : TEXT_MUTED }}>
+        {ranked ? entry.rank : "—"}
+      </Typography>
+      <Box sx={{ display: "flex", justifyContent: "center" }}>
+        <CountryFlag country={entry.country} />
+      </Box>
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1.25, minWidth: 0 }}>
+        <PlayerAvatar username={entry.username} avatarKey={entry.avatarKey} size={30} rim />
+        <Typography
+          sx={{
+            color: TEXT_PRIMARY,
+            fontWeight: isMe ? 700 : 500,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {entry.username}
+          {isMe && (
+            <Box component="span" sx={{ color: ACCENT_PRIMARY, fontWeight: 600, ml: 0.75 }}>
+              (you)
+            </Box>
+          )}
         </Typography>
       </Stack>
-    </BoardCard>
+      <Typography sx={{ textAlign: "right", color: TEXT_PRIMARY, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+        {entry.rating}
+      </Typography>
+      <Typography sx={{ textAlign: "right", color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
+        {entry.puzzlesRated}
+      </Typography>
+      <Typography sx={{ textAlign: "right", color: ACCENT_AMBER, fontVariantNumeric: "tabular-nums" }}>
+        {entry.peakRating}
+      </Typography>
+    </Box>
+  );
+}
+
+function PuzzlesBoard() {
+  const { player } = useAuth();
+  const [offset, setOffset] = useState(0);
+  const { data, isLoading, isError, isFetching } = usePuzzleRankings({ limit: PAGE_SIZE, offset });
+
+  const entries = data?.entries ?? [];
+  const total = data?.totalEligible ?? 0;
+  const floor = data?.minRatedPuzzles ?? 0;
+  const me = data?.me ?? null;
+  const meOnPage = me != null && entries.some((e) => e.playerId === me.playerId);
+
+  return (
+    <>
+      <BoardCard>
+        <Box
+          sx={{
+            ...PUZZLE_ROW_GRID,
+            py: "10px",
+            borderBottom: `1px solid ${SURFACE_BORDER}`,
+            "& .MuiTypography-root": {
+              color: TEXT_MUTED,
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+            },
+          }}
+        >
+          <Typography>Rank</Typography>
+          <Typography aria-hidden>{/* flag */}</Typography>
+          <Typography>Player</Typography>
+          <Typography sx={{ textAlign: "right" }}>Rating</Typography>
+          <Typography sx={{ textAlign: "right" }}>Solved</Typography>
+          <Typography sx={{ textAlign: "right" }}>Peak</Typography>
+        </Box>
+
+        {isLoading ? (
+          <Stack sx={{ alignItems: "center", py: 6 }}>
+            <CircularProgress size={28} sx={{ color: ACCENT_PRIMARY }} />
+          </Stack>
+        ) : isError ? (
+          <Typography sx={{ color: TEXT_SECONDARY, textAlign: "center", py: 6 }}>
+            Couldn't load the puzzle leaderboard. Please try again.
+          </Typography>
+        ) : entries.length === 0 ? (
+          <Typography sx={{ color: TEXT_SECONDARY, textAlign: "center", py: 6 }}>
+            No ranked solvers yet. Rate {floor} puzzles in the Daily Puzzle or the Puzzle Academy to appear.
+          </Typography>
+        ) : (
+          <>
+            {entries.map((entry) => (
+              <PuzzleRow key={entry.playerId} entry={entry} isMe={player?.username === entry.username} />
+            ))}
+            {/* Your standing, pinned below when you're outside this page — including when
+                you're not yet ranked, which is when you most want to see the gap. */}
+            {me && !meOnPage && <PuzzleRow entry={me} isMe separated />}
+          </>
+        )}
+      </BoardCard>
+
+      {/* Only when the caller is short of the floor: the pinned row above shows a dash for the
+          rank, and a dash on its own doesn't say why. */}
+      {me != null && me.rank === 0 && (
+        <Typography variant="body2" sx={{ color: TEXT_MUTED, mt: 1.5 }}>
+          Your rating is provisional — {me.puzzlesRated} of {floor} rated puzzles. It'll settle as you solve more,
+          and you'll join the board at {floor}.
+        </Typography>
+      )}
+
+      <Pager offset={offset} count={entries.length} total={total} fetching={isFetching} onOffset={setOffset} />
+    </>
   );
 }
 
@@ -479,7 +594,7 @@ export default function RankingsPage() {
       </Tabs>
 
       {board === "games" && <GamesBoard />}
-      {board === "puzzles" && <PuzzlesComingSoon />}
+      {board === "puzzles" && <PuzzlesBoard />}
       {board === "experience" && <ExperienceBoard />}
     </Box>
   );

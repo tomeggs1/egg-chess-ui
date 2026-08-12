@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, Stack, Typography } from "@mui/material";
 import { GamePanel } from "./GamePanel";
+import { GemGain } from "./GemGain";
 import { GiltBar } from "./GiltBar";
 import { MasteryStars } from "./MasteryStars";
 import type { AcademyReportCard as ReportCard, AcademySessionPuzzleResult } from "../api/academy";
@@ -342,9 +343,28 @@ export function AcademyReportCard({ report, results, difficultyLabel, onReview }
                 </Box>
               )}
               <Box sx={{ mt: 1, pt: 0, borderTop: `1px solid ${SURFACE_BORDER}` }}>
-                <Typography sx={{ color: COLOR_SUCCESS, fontSize: "0.95rem", fontWeight: 700, mt: 1 }}>
-                  +{report.xpEarned} XP
-                </Typography>
+                <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, mt: 1 }}>
+                  <Stack direction="row" sx={{ alignItems: "center", gap: 1.5 }}>
+                    <Typography sx={{ color: COLOR_SUCCESS, fontSize: "0.95rem", fontWeight: 700 }}>
+                      +{report.xpEarned} XP
+                    </Typography>
+                    {/* Gems the session paid: mastery levels crossed, plus anything its XP
+                        level-ups granted. Beside XP because both are account-wide rewards,
+                        unlike the per-theme mastery figures above.
+
+                        Truthiness rather than `!= null`, unlike ratingChange below: a zero
+                        gem award is reported as null by the server, so there is no
+                        "genuinely zero" case to distinguish. */}
+                    {report.gemAward && <GemGain amount={report.gemAward.amount} size={16} />}
+                  </Stack>
+                  {/* The session's net puzzle-rating movement, beside XP because both are
+                      account-wide rewards from this session — as opposed to the mastery figures
+                      above, which belong to this theme alone.
+
+                      `!= null` rather than a truthiness check: a net 0 is a real outcome (wins and
+                      losses cancelling out) and must show, where null means nothing was rated. */}
+                  {report.ratingChange != null && <RatingChange delta={report.ratingChange} />}
+                </Stack>
               </Box>
             </Stack>
           </GamePanel>
@@ -377,6 +397,27 @@ export function AcademyReportCard({ report, results, difficultyLabel, onReview }
         </GamePanel>
       </Stack>
     </Box>
+  );
+}
+
+/**
+ * The session's net puzzle-rating movement.
+ *
+ * The one figure on this card that can be NEGATIVE — every other reward here only rises — so it
+ * carries an explicit sign and takes its colour from the direction. A bare "-8" in the success
+ * green the XP beside it uses would read as a gain.
+ *
+ * Zero is shown, and shown neutrally: it means the session's wins and losses cancelled, which is
+ * a real result and different from not being rated at all (the caller checks for null).
+ */
+function RatingChange({ delta }: { delta: number }) {
+  const tone = delta > 0 ? COLOR_SUCCESS : delta < 0 ? COLOR_ERROR : TEXT_MUTED;
+  const sign = delta > 0 ? "+" : ""; // a negative number brings its own sign
+  return (
+    <Typography sx={{ color: tone, fontSize: "0.95rem", fontWeight: 700 }}>
+      {sign}
+      {delta} rating
+    </Typography>
   );
 }
 

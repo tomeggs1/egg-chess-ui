@@ -1,0 +1,154 @@
+<!doctype html>
+<!--
+  The two "+N gems" surfaces, checked for colour collisions.
+
+  1. The daily puzzle's XpGain panel — gems share the XP bar's caption line rather
+     than taking a row of their own, because the panel renders in a ~300px side
+     column where every extra row pushes the board content down.
+  2. The Academy report card footer — gems beside the XP total, both being
+     account-wide rewards, with the per-theme mastery figures above.
+
+  The thing to look at: GemGain is GILT while the report card's XP is MOSS GREEN
+  (COLOR_SUCCESS). Green is this palette's "advantage" colour and gems aren't an
+  advantage, but the two sitting together is the risk.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gem earn feedback</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<style>
+  :root {
+    --surface-900:#16130f; --surface-800:#211c17; --surface-black:#0e0c0a; --surface-border:#4e4133;
+    --text-primary:#f2e9d8; --text-muted:#9a8b74;
+    --gold:#c9a227; --gold-bright:#e0bf6a; --gold-deep:#8c6f18;
+    --green:#6f9e4c;
+    --plaque-fill:#12336e; --plaque-lift:#1d4a92; --plaque-rim:141 206 240;
+    --carved: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55);
+  }
+  body { margin:0; background:#221f1a; font-family:'EB Garamond',Georgia,serif; color:var(--text-primary); padding:28px 30px; }
+  h1 { font-family:'Cinzel',serif; font-size:19px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--text-muted); font-size:13px; margin:0 0 24px; max-width:780px; line-height:1.5; }
+  .row { display:flex; gap:34px; align-items:flex-start; flex-wrap:wrap; }
+  .cap { color:var(--text-muted); font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 8px; }
+
+  /* --- XpGain panel --- */
+  .xp { width:300px; border:1px solid var(--surface-border); border-radius:4px; background:var(--surface-900); padding:12px; }
+  .xp .hdr { color:var(--text-muted); font-size:.7rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; margin-bottom:8px; }
+  .xp .body { display:flex; align-items:center; gap:12px; }
+  .med { width:56px; height:56px; border-radius:50%; background:#4a3c2c; border:2px solid var(--gold-deep); flex:0 0 auto; }
+  .xp .right { flex:1; min-width:0; position:relative; }
+  .xp .titlerow { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .xp .ttl { color:var(--gold); font-weight:700; font-size:.95rem; }
+  .xp .lvl { color:var(--text-muted); font-size:.8rem; }
+  .bar { height:10px; border-radius:4px; background:var(--surface-black); overflow:hidden; border:1px solid rgba(0,0,0,.55); }
+  .bar i { display:block; height:100%; width:58%;
+    background:linear-gradient(180deg, rgb(var(--plaque-rim) / .4) 0%, rgb(var(--plaque-rim) / 0) 45%),
+               linear-gradient(180deg, var(--plaque-lift) 0%, var(--plaque-fill) 55%); }
+  .caption { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .caption.with { justify-content:space-between; }
+  .caption.without { justify-content:flex-end; }
+  .xptext { font-size:.72rem; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+  .floater { position:absolute; right:0; top:-8px; font-weight:800; font-size:1.05rem; color:var(--gold-bright); text-shadow:0 1px 2px rgba(0,0,0,.6); }
+
+  /* --- GemGain --- */
+  .gemgain { display:inline-flex; align-items:center; gap:.3em; color:var(--gold-bright);
+             font-weight:700; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; }
+  .gemgain img { display:block; width:auto; }
+  .g16 img { height:16px; } .g17 img { height:17px; }
+
+  /* --- report card footer --- */
+  .rc { width:340px; background:var(--surface-800); border:1px solid #3a3128; border-radius:5px; padding:12px; box-shadow:var(--carved); }
+  .rc .mast { color:var(--text-muted); font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; }
+  .rc .giltbar { height:8px; border-radius:2px; background:var(--surface-900); box-shadow:var(--carved); margin:6px 0 10px; }
+  .rc .giltbar i { display:block; height:100%; width:44%; border-radius:2px;
+    background:linear-gradient(180deg, rgba(224,191,106,.45) 0%, rgba(224,191,106,0) 55%),
+               linear-gradient(180deg, var(--gold-bright) 0%, var(--gold) 45%, var(--gold-deep) 100%); }
+  .rc .foot { border-top:1px solid var(--surface-border); margin-top:8px; padding-top:9px;
+              display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .rc .left { display:flex; align-items:center; gap:12px; }
+  .rc .xpearn { color:var(--green); font-size:.95rem; font-weight:700; }
+  .rc .rating { color:var(--green); font-size:.9rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .rc .rating.down { color:#c0553f; }
+</style>
+</head>
+<body>
+
+<h1>Gem earn feedback</h1>
+<p class="note">
+  Gems folded into the surfaces that already report a reward, rather than given their own moment —
+  a solve grants both at once, and two celebrations for one action read as two events.
+</p>
+
+<div class="row">
+
+  <div>
+    <p class="cap">Daily puzzle — with gems</p>
+    <div class="xp">
+      <div class="hdr">Rewards earned</div>
+      <div class="body">
+        <div class="med"></div>
+        <div class="right">
+          <div class="floater">+75 XP</div>
+          <div class="titlerow"><span class="ttl">Duke</span><span class="lvl">Level 45</span></div>
+          <div class="bar"><i></i></div>
+          <div class="caption with">
+            <span class="gemgain g16"><img src="../src/assets/images/small-icons/gem-small.webp" alt="">+2</span>
+            <span class="xptext">1240 / 2135 XP</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">Daily puzzle — no gems (unchanged)</p>
+    <div class="xp">
+      <div class="hdr">Experience earned</div>
+      <div class="body">
+        <div class="med"></div>
+        <div class="right">
+          <div class="floater">+50 XP</div>
+          <div class="titlerow"><span class="ttl">Duke</span><span class="lvl">Level 45</span></div>
+          <div class="bar"><i></i></div>
+          <div class="caption without">
+            <span class="xptext">1240 / 2135 XP</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">Academy report card footer</p>
+    <div class="rc">
+      <div class="mast">Sicilian Defense · mastery</div>
+      <div class="giltbar"><i></i></div>
+      <div class="foot">
+        <div class="left">
+          <span class="xpearn">+51 XP</span>
+          <span class="gemgain g16"><img src="../src/assets/images/small-icons/gem-small.webp" alt="">+1</span>
+        </div>
+        <span class="rating">+14</span>
+      </div>
+    </div>
+    <p class="cap" style="margin-top:10px">…and with a mastery level + rating loss</p>
+    <div class="rc">
+      <div class="mast">Sicilian Defense · theme mastered</div>
+      <div class="giltbar"><i style="width:100%"></i></div>
+      <div class="foot">
+        <div class="left">
+          <span class="xpearn">+301 XP</span>
+          <span class="gemgain g16"><img src="../src/assets/images/small-icons/gem-small.webp" alt="">+3</span>
+        </div>
+        <span class="rating down">-8</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

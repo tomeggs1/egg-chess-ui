@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>egg-chess++ · board frame — gold inlay</title>
+<style>
+  /*
+   * A bare custom property is an untyped token, so it jumps between keyframes
+   * instead of interpolating. Registering it as an <angle> is what makes the
+   * sweep continuous — without this the gradient would snap 0°→360° and read as
+   * a flicker rather than a rotation.
+   */
+  @property --spin {
+    syntax: "<angle>";
+    inherits: true;
+    initial-value: 0deg;
+  }
+  /* A full turn, so the loop point is seamless — the gradient at 360° is the
+     gradient at 0°, and nothing pops when the animation restarts. */
+  @keyframes gold-spin {
+    from { --spin: 0deg; }
+    to   { --spin: 360deg; }
+  }
+
+  :root {
+    /* palette (theme/tokens.ts) */
+    --accent-primary: #c9a227;
+    --accent-bright:  #e0bf6a;
+    --cta-primary:    #8c6f18;
+    --text-primary:   #f2e9d8;
+    --text-secondary: #c3b39a;
+    --text-muted:     #9a8b74;
+
+    /* stone frame (Board.tsx STONE_FRAME_BG) */
+    --stone: linear-gradient(150deg, #6f665a 0%, #554d43 52%, #3f3830 100%);
+    --stone-trim: #37312a;
+
+    /* tunables, driven by the controls */
+    /*
+     * FRAME_PAD is 16 in Board.tsx. The slider drives --pad-base; --pad is what
+     * everything actually reads, so an art variant can raise its own floor
+     * (max(art, base)) without the slider and the art fighting over one name.
+     */
+    --pad-base: 20px;
+    --pad: var(--pad-base);
+    --radius: 16px;       /* FRAME_RADIUS */
+    /* LOCKED — 2px gold, 1px black, 40s sweep. The sliders still move them for
+       comparison, but these are the chosen values. */
+    --inlay: 2px;
+    --black: 1px;
+
+    /* Brushed-metal inlay: dark → bright → dark → bright, so the ring turns
+       through two lit faces and two shadowed ones as it goes around. */
+    --g1: #7d5a1e;
+    --g2: #d2a84c;
+    --g3: #8a6323;
+    --g4: #d6ad54;
+    --g-angle: 135deg;    /* the slider's base angle */
+    --spin: 0deg;         /* animated offset, added to it (see @keyframes gold-spin) */
+    --spin-dur: 40s;      /* LOCKED */
+    --spin-play: running;
+    /*
+     * NOTE: the gradient is NOT defined here as a --gold-grad var, which is
+     * where the sweep silently died the first time. A custom property resolves
+     * its own var() references on the element that DECLARES it — so a
+     * --gold-grad declared on :root bakes in :root's --spin (0deg) and every
+     * element inherits that frozen string. Animating --spin further down the
+     * tree then changes nothing. The gradient has to be written directly on the
+     * animating element; see the .inlay rule.
+     */
+    /*
+     * Dialog frame art (DIALOG_FRAME), at its own scale of 0.5. Every corner is
+     * a different size in the source sheet, so all eight numbers are carried
+     * rather than one corner box.
+     */
+    --dsc: .5;
+    --dt: calc(29px * var(--dsc));       /* edge thickness, all four sides */
+    --lap: calc(14px * var(--dsc));      /* DIALOG_FRAME.overlap */
+    --c-tl-w: calc(53px * var(--dsc));  --c-tl-h: calc(63px * var(--dsc));
+    --c-tr-w: calc(49px * var(--dsc));  --c-tr-h: calc(68px * var(--dsc));
+    --c-bl-w: calc(52px * var(--dsc));  --c-bl-h: calc(56px * var(--dsc));
+    --c-br-w: calc(50px * var(--dsc));  --c-br-h: calc(53px * var(--dsc));
+    --bleed: 0px;         /* how far the playfield tucks under the art */
+    --nudge-r: 1px;       /* right edge seated proud; see .v-dialog .dlg.r */
+    --coord-scale: 1;     /* label size, as a multiple of the 9px base */
+    --coord-ink: var(--text-primary);   /* LOCKED — parchment #f2e9d8 */
+
+    --size: 368px;        /* playfield edge */
+    --sq: calc(var(--size) / 8);
+
+    color-scheme: dark;
+    font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+    color: var(--text-primary);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: radial-gradient(1300px 700px at 50% -10%, #2f2a22 0%, #1a1713 62%);
+    min-height: 100vh; padding: 26px 20px 80px;
+  }
+  header { text-align: center; margin-bottom: 6px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
+  header p { margin: 6px auto 0; max-width: 760px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+
+  /* ── controls ─────────────────────────────────────────────────────── */
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 18px 26px; justify-content: center; align-items: center;
+    margin: 18px auto 30px; padding: 14px 20px; max-width: 900px;
+    background: rgba(0,0,0,.28); border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(224,191,106,.22);
+  }
+  .ctl { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text-secondary); }
+  .ctl input[type=range] { width: 120px; accent-color: var(--accent-primary); }
+  .ctl output { min-width: 34px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+  .ctl input[type=color] { width: 30px; height: 22px; padding: 0; border: 0; background: none; }
+  .ctl label { cursor: pointer; }
+
+  h3.section {
+    max-width: 900px; margin: 46px auto 4px; padding-bottom: 8px;
+    font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--accent-bright); border-bottom: 1px solid rgba(224,191,106,.22);
+  }
+  p.section-note { max-width: 900px; margin: 0 auto 26px; font-size: 12px; line-height: 1.55; color: var(--text-muted); }
+
+  /* ── grid of variants ─────────────────────────────────────────────── */
+  .grid { display: flex; flex-wrap: wrap; gap: 40px 34px; justify-content: center; align-items: flex-start; }
+  .card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .card h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .card p  { margin: 0; max-width: 420px; text-align: center; font-size: 11.5px; line-height: 1.5; color: var(--text-muted); }
+
+  /* ── the frame itself ─────────────────────────────────────────────── */
+  .frame {
+    position: relative;
+    padding: var(--pad);
+    border-radius: var(--radius);
+    background: var(--stone);
+    box-shadow:
+      inset 0 2px 1px rgba(255,255,255,.18),
+      inset 0 -5px 9px rgba(0,0,0,.5),
+      0 0 0 1px rgba(0,0,0,.55),
+      0 16px 34px rgba(0,0,0,.5);
+  }
+  /* grain overlay (Board.tsx NOISE) */
+  .frame::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px; opacity: .10; mix-blend-mode: overlay;
+  }
+
+  .board {
+    position: relative; z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(8, var(--sq));
+    grid-template-rows: repeat(8, var(--sq));
+    border-radius: 4px;
+  }
+  .square { position: relative; overflow: hidden; }
+  .square img.tile { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  /* Neo is a squareCanvas set (pieceThemes.ts): the art is pre-proportioned, so
+     it fills the cell centered at SQUARE_CANVAS_FILL_PCT rather than standing on
+     the square by a per-type height ratio the way ElegantBlueGold does. */
+  .piece {
+    position: absolute; inset: 0; margin: auto;
+    width: 96%; height: 96%; object-fit: contain; z-index: 2;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.55));
+    pointer-events: none;
+  }
+  /*
+   * Label size is a MULTIPLIER, not a px value, because the three treatments
+   * have different natural sizes: the in-square labels are set in absolute px,
+   * while the on-art ones are a share of the band so they track the art scale.
+   * One px slider would have to flatten that difference and would break d's
+   * proportionality; scaling each context from its own base keeps all four
+   * comparable at any setting.
+   */
+  .coord {
+    position: absolute; z-index: 3; font-size: calc(9px * var(--coord-scale));
+    font-weight: 700; line-height: 1;
+    text-shadow: -1px -1px 0 rgba(0,0,0,.75), 1px -1px 0 rgba(0,0,0,.75),
+                 -1px 1px 0 rgba(0,0,0,.75), 1px 1px 0 rgba(0,0,0,.75);
+  }
+  .coord.rank { top: 2px; left: 3px; }
+  .coord.file { bottom: 2px; right: 3px; }
+
+  /*
+   * LOCKED — parchment (TEXT_PRIMARY #f2e9d8), keeping the black outline.
+   *
+   * Same lightness as the white it replaces, so it costs nothing in legibility;
+   * white was the only pure-cool element on an otherwise entirely warm board.
+   * Gilt and verdigris were ruled out as already-spoken-for rather than as
+   * unreadable — gilt is the legal-move dot (MOVE_DOT_DARK) and verdigris the
+   * hint ring (ACCENT_DECOR), and a coordinate must not read as a game state.
+   *
+   * The outline stays: it is what carries the label across both square shades
+   * and any tile theme, so the hue never has to work twice.
+   */
+  .coord { color: var(--coord-ink); }
+
+  /*
+   * Every variant below replaces the SAME thing: Board.tsx's GRID_RING, which is
+   * today a 3px warm-black trim (#37312a) plus a 1px hard black line outside it.
+   * The board grid stays untouched; only the ring around it changes.
+   */
+
+  /* ── v0 · current ─────────────────────────────────────────────────── */
+  .v-current .board {
+    box-shadow:
+      0 0 0 3px #37312a,
+      0 0 0 4px rgba(0,0,0,.5),
+      inset 0 0 0 2px rgba(0,0,0,.28);
+  }
+
+  /*
+   * THE GOLD RING, shared by every inlay variant.
+   *
+   * Three concentric bands, innermost first:
+   *   1. a SOLID black line hard against the playfield — it closes off the
+   *      squares and gives the gold a dark ground to sit on, so the inlay reads
+   *      as a bright band rather than as the outermost row of the board;
+   *   2. the gold inlay, outside it, meeting the stone directly;
+   *   3. a faint inset line, keeping the squares' own edge crisp.
+   *
+   * Solid #000, not a translucent black: an rgba line picks up whatever is
+   * under it, which on the light squares would leave the ring visibly uneven
+   * from square to square.
+   *
+   * Stacking, low to high: inlay (0) → board (1) → black line (2). All three are
+   * separate elements rather than stacked box-shadows on the board, because a
+   * box-shadow only takes a flat color (so the gradient band has to be its own
+   * element) and because shadow order is fixed by the shadow list (so the black
+   * has to be its own element to sit ABOVE that band).
+   *
+   * The black on top means the gold never bleeds under it: at 1px, a gold edge
+   * showing through even fractionally on a fractional-pixel layout is enough to
+   * make the line look muddy rather than crisp.
+   */
+  .board.ringed {
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
+  }
+  .blackline {
+    position: absolute; z-index: 2; pointer-events: none;
+    inset: calc(var(--pad) - var(--black));
+    /* A ring, not a fill: border-box keeps the border in the element's own
+       footprint, so its inner edge lands exactly on the playfield edge. */
+    border: var(--black) solid #000;
+    border-radius: 1px;
+  }
+  /*
+   * The gradient runs across the WHOLE ring box, not along each edge, so the
+   * four sides catch the light differently — bright at the top-left, turning
+   * down through the dark stop and back up at the bottom-right. That angular
+   * variation is what stops a 2px band reading as a flat drawn line; a per-edge
+   * gradient would make all four sides identical and defeat the point.
+   */
+  .inlay {
+    position: absolute; z-index: 0; pointer-events: none;
+    inset: calc(var(--pad) - var(--black) - var(--inlay));
+    border-radius: 2px;
+  }
+  /* The gradient and its animation, together on the element that carries both. */
+  .inlay {
+    background: linear-gradient(
+      calc(var(--g-angle) + var(--spin)),
+      var(--g1), var(--g2) 35%, var(--g3) 70%, var(--g4));
+    animation: gold-spin var(--spin-dur) linear infinite;
+    animation-play-state: var(--spin-play);
+  }
+
+  /* ══ THE OUTER FRAME ═══════════════════════════════════════════════════
+   * Everything below leaves the locked inlay alone and treats the STONE BAND
+   * outside it. Each art variant sets its own --pad (never below the slider's),
+   * because the art has a real thickness the band has to be wide enough to hold.
+   * ═════════════════════════════════════════════════════════════════════ */
+
+  /* ── v2 · dialog frame art ────────────────────────────────────────── */
+  /*
+   * GameDialog's eight-slice stone frame (DIALOG_FRAME in theme/tokens.ts) run
+   * around the outside of the band, at its native scale: 0.5. The corners are
+   * carved scrolls, all four DIFFERENT sizes (53x63, 49x68, 52x56, 50x53 at
+   * source) — so each is placed from its own dimensions rather than a shared
+   * corner box, exactly as GameDialog does it.
+   *
+   * Edges start one overlap short of each corner and pass UNDER it. That is what
+   * hides the butt joint: the corner art is opaque where they meet, so a pixel of
+   * mismatch in the tiling never shows.
+   *
+   * ── The band is gone ──────────────────────────────────────────────────
+   * The padding is no longer a stone band with art sitting at its outer edge.
+   * It is now exactly what the art itself occupies —
+   *
+   *     pad = edge thickness + black line + inlay − bleed
+   *
+   * — so the inlay's outer edge lands precisely on the art's inner edge and the
+   * playfield fills everything the frame encloses. No stone shows between them.
+   *
+   * Two consequences worth knowing:
+   *
+   *   1. The CORNERS are much deeper than the edges (up to 34px against 14.5px),
+   *      so they now overhang the board. They have to paint ABOVE it — hence
+   *      z-index 3, over the black line at 2 — or the board would square off the
+   *      carved scrollwork. Where the scroll art is transparent, the board shows
+   *      through it, which is the point: the carving reads as sitting ON the
+   *      board rather than beside it.
+   *
+   *   2. `bleed` tucks the playfield further UNDER the art. At 0 the two just
+   *      touch; raising it hides the seam at the cost of eating into the frame.
+   */
+  .v-dialog {
+    --pad: calc(var(--dt) + var(--black) + var(--inlay) - var(--bleed));
+    border-radius: 0;
+    /*
+     * NO stone fill, NO grain, NO box-shadow. The corner slices are genuinely
+     * cut out, so anything painted on the frame's own rectangle shows straight
+     * through the carving — the grey behind the scrollwork was this background,
+     * not the art.
+     *
+     * The drop shadow has to move to a filter for the same reason: box-shadow
+     * traces the element's RECTANGLE, so with a transparent fill it would hang a
+     * hard-edged rectangular shadow behind the cut corners. `filter:
+     * drop-shadow` follows the painted alpha of the subtree instead, so the
+     * shadow takes the frame's actual carved silhouette.
+     */
+    background: none;
+    box-shadow: none;
+    filter: drop-shadow(0 12px 22px rgba(0,0,0,.55));
+  }
+  .v-dialog::before { display: none; }
+  .v-dialog .dlg {
+    position: absolute; pointer-events: none;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+  }
+  .v-dialog .dlg.edge { z-index: 0; }
+  .v-dialog .dlg.corner { z-index: 3; }
+  .v-dialog .dlg.t { top: 0; left: calc(var(--c-tl-w) - var(--lap)); right: calc(var(--c-tr-w) - var(--lap));
+    height: var(--dt); background-image: url("../src/assets/images/dialog-top.webp");
+    background-repeat: repeat-x; background-size: auto 100%; }
+  .v-dialog .dlg.b { bottom: 0; left: calc(var(--c-bl-w) - var(--lap)); right: calc(var(--c-br-w) - var(--lap));
+    height: var(--dt); background-image: url("../src/assets/images/dialog-bottom.webp");
+    background-repeat: repeat-x; background-size: auto 100%; }
+  .v-dialog .dlg.l { left: 0; top: calc(var(--c-tl-h) - var(--lap)); bottom: calc(var(--c-bl-h) - var(--lap));
+    width: var(--dt); background-image: url("../src/assets/images/dialog-left.webp");
+    background-repeat: repeat-y; background-size: 100% auto; }
+  /*
+   * The right edge is seated 1px PROUD of the frame box to line its band up with
+   * the corners. This is DIALOG_FRAME.nudge (theme/tokens.ts) — which is
+   * deliberately expressed in rendered px and left unscaled, because it corrects
+   * the output pixel grid rather than the art. At scale 0.5 the 29px band
+   * computes to 14.5px, and the right edge is the side where that half-pixel
+   * rounds the wrong way against its corners.
+   */
+  .v-dialog .dlg.r { right: calc(0px - var(--nudge-r)); top: calc(var(--c-tr-h) - var(--lap)); bottom: calc(var(--c-br-h) - var(--lap));
+    width: var(--dt); background-image: url("../src/assets/images/dialog-right.webp");
+    background-repeat: repeat-y; background-size: 100% auto; }
+  .v-dialog .dlg.tl { top: 0; left: 0;     width: var(--c-tl-w); height: var(--c-tl-h); background-image: url("../src/assets/images/dialog-top-left.webp"); }
+  .v-dialog .dlg.tr { top: 0; right: 0;    width: var(--c-tr-w); height: var(--c-tr-h); background-image: url("../src/assets/images/dialog-top-right.webp"); }
+  .v-dialog .dlg.bl { bottom: 0; left: 0;  width: var(--c-bl-w); height: var(--c-bl-h); background-image: url("../src/assets/images/dialog-bottom-left.webp"); }
+  .v-dialog .dlg.br { bottom: 0; right: 0; width: var(--c-br-w); height: var(--c-br-h); background-image: url("../src/assets/images/dialog-bottom-right.webp"); }
+
+  /* An always-on ambient animation is exactly what this setting is for. */
+  @media (prefers-reduced-motion: reduce) {
+    .inlay { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Board frame · coordinates</h1>
+  <p>
+    The inlay is <strong>locked</strong>: a 1px black line against the playfield, a 2px brushed-gold
+    band over it, sweeping once every 40s. The dialog art <em>is</em> the frame — its padding is
+    derived from the art's own thickness, so the pad slider does not apply to it; use art scale,
+    bleed and art scale instead. Tiles, pieces and grain are copied from the live board.
+  </p>
+</header>
+
+<div class="controls">
+  <div class="ctl"><label for="size">board size</label>
+    <input id="size" type="range" min="300" max="600" step="8" value="368" /><output id="size-o">368px</output></div>
+  <div class="ctl"><label for="inlay">inlay width</label>
+    <input id="inlay" type="range" min="1" max="8" step="1" value="2" /><output id="inlay-o">2px</output></div>
+  <div class="ctl"><label for="black">black line</label>
+    <input id="black" type="range" min="0" max="8" step="1" value="1" /><output id="black-o">1px</output></div>
+  <div class="ctl"><label for="pad">frame pad</label>
+    <input id="pad" type="range" min="8" max="36" step="1" value="20" /><output id="pad-o">20px</output></div>
+  <div class="ctl"><label for="radius">corner radius</label>
+    <input id="radius" type="range" min="0" max="28" step="1" value="16" /><output id="radius-o">16px</output></div>
+  <div class="ctl"><label for="dsc">art scale (v2)</label>
+    <input id="dsc" type="range" min="35" max="120" step="5" value="50" /><output id="dsc-o">0.50</output></div>
+  <div class="ctl"><label for="bleed">bleed (v2)</label>
+    <input id="bleed" type="range" min="0" max="14" step="1" value="0" /><output id="bleed-o">0px</output></div>
+  <div class="ctl"><label for="nudge">right nudge</label>
+    <input id="nudge" type="range" min="-2" max="3" step="1" value="1" /><output id="nudge-o">1px</output></div>
+  <div class="ctl"><label for="ink">label ink</label>
+    <input id="ink" type="color" value="#f2e9d8" /></div>
+  <div class="ctl"><label for="cfs">label size</label>
+    <input id="cfs" type="range" min="60" max="220" step="5" value="100" /><output id="cfs-o">100%</output></div>
+  <div class="ctl"><label for="angle">gradient angle</label>
+    <input id="angle" type="range" min="0" max="360" step="5" value="135" /><output id="angle-o">135°</output></div>
+  <div class="ctl"><label for="speed">sweep</label>
+    <input id="speed" type="range" min="0" max="90" step="1" value="40" /><output id="speed-o">40s</output></div>
+  <div class="ctl">stops
+    <input id="g1" type="color" value="#7d5a1e" />
+    <input id="g2" type="color" value="#d2a84c" />
+    <input id="g3" type="color" value="#8a6323" />
+    <input id="g4" type="color" value="#d6ad54" /></div>
+  <div class="ctl"><label for="theme">tiles</label>
+    <select id="theme">
+      <option value="grassysandy">grassysandy</option>
+      <option value="pebblestone">pebblestone</option>
+      <option value="classic">classic (CSS)</option>
+    </select></div>
+</div>
+
+<h3 class="section">The frame</h3>
+<div class="grid" id="frames"></div>
+
+<h3 class="section">Settled</h3>
+<p class="section-note">
+  Everything locked: the carved frame, the gold inlay over a black line, and corner-tuck
+  coordinates in parchment. The custom-ink picker still works if you want to re-open the hue.
+</p>
+<div class="grid" id="coords"></div>
+
+<script>
+  const TILES  = "../src/assets/images/boards/";
+  const PIECES = "../src/assets/images/pieces/Neo/";
+  const START  = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  const NAMES  = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+  const FILES  = "abcdefgh";
+
+  /* The black line, above everything. Shared by the CSS and panel-art variants. */
+  const BLACK = '<div class="blackline"></div>';
+  /* The gradient band (behind the board) plus that line. */
+  const INLAY = '<div class="inlay"></div>' + BLACK;
+
+  /* Eight dialog slices: four edges, then the corners that lap over them. */
+  const DIALOG = ["t", "b", "l", "r"].map((s) => `<div class="dlg edge ${s}"></div>`).join("")
+    + ["tl", "tr", "bl", "br"].map((s) => `<div class="dlg corner ${s}"></div>`).join("");
+
+
+  /* ── the two frames, side by side ─────────────────────────────────── */
+  const FRAMES = [
+    { cls: "v-current", name: "current (black line)", ring: false,
+      note: "Baseline. 3px #37312a trim + a 1px black line, 16px stone band." },
+    { cls: "v-dialog",  name: "dialog frame art", extra: INLAY + DIALOG,
+      note: "The carved frame IS the frame: padding is exactly the art's thickness, so board + inlay fill everything it encloses. Corner scrolls overhang the board and the playfield shows through their cut-outs." },
+  ];
+
+  /*
+   * ── label hue ─────────────────────────────────────────────────────
+   * Corner tuck everywhere, black outline everywhere. Only the ink changes.
+   */
+  const COORDS = [
+    { cls: "v-dialog", coords: "corner", extra: INLAY + DIALOG, name: "the board",
+      note: "Dialog frame art, 2px brushed-gold inlay over a 1px black line sweeping once every 40s, corner-tuck coordinates in parchment with a black outline." },
+  ];
+
+  let tileTheme = "grassysandy";
+
+  /** Deterministic tile variant, matching boardThemes.tileVariant's spirit. */
+  const variantOf = (file, rank, count) => count ? ((file * 3 + rank * 5) % count) + 1 : 0;
+  const VARIANT_COUNT = { grassysandy: 4, pebblestone: 2, classic: 0 };
+
+  /** `coords`: "corner" for the tucked labels, "none" to omit them. */
+  function buildBoard(ringed, coords = "corner") {
+    const board = document.createElement("div");
+    board.className = "board" + (ringed ? " ringed" : "");
+    const rows = START.split("/");
+    for (let row = 0; row < 8; row++) {
+      // expand the rank into 8 cells
+      const cells = [];
+      for (const ch of rows[row]) {
+        if (/\d/.test(ch)) { for (let i = 0; i < Number(ch); i++) cells.push(null); }
+        else cells.push(ch);
+      }
+      for (let col = 0; col < 8; col++) {
+        const rank = 7 - row;
+        const isLight = (col + rank) % 2 === 1;
+        const sq = document.createElement("div");
+        sq.className = "square " + (isLight ? "light" : "dark");
+
+        const count = VARIANT_COUNT[tileTheme];
+        if (count) {
+          const img = document.createElement("img");
+          img.className = "tile";
+          img.src = `${TILES}${tileTheme}/${isLight ? "white" : "black"}${variantOf(col, rank, count)}.png`;
+          img.alt = "";
+          sq.appendChild(img);
+        } else {
+          sq.style.background = isLight ? "#ebecd0" : "#779556";
+        }
+
+        if (coords !== "none") {
+          if (col === 0) {
+            const c = document.createElement("span");
+            c.className = "coord rank"; c.textContent = rank + 1; sq.appendChild(c);
+          }
+          if (row === 7) {
+            const c = document.createElement("span");
+            c.className = "coord file"; c.textContent = FILES[col]; sq.appendChild(c);
+          }
+        }
+
+        const p = cells[col];
+        if (p) {
+          const img = document.createElement("img");
+          img.className = "piece";
+          img.src = `${PIECES}${p === p.toUpperCase() ? "white" : "black"}-${NAMES[p.toLowerCase()]}.png`;
+          img.alt = "";
+          sq.appendChild(img);
+        }
+        board.appendChild(sq);
+      }
+    }
+    return board;
+  }
+
+  function renderInto(id, variants) {
+    const grid = document.getElementById(id);
+    grid.innerHTML = "";
+    for (const v of variants) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const frame = document.createElement("div");
+      frame.className = "frame " + v.cls;
+      frame.innerHTML = v.extra ?? "";
+      frame.appendChild(buildBoard(v.ring !== false, v.coords));
+      card.appendChild(frame);
+      const h = document.createElement("h2"); h.textContent = v.name;
+      const p = document.createElement("p"); p.textContent = v.note;
+      card.append(h, p);
+      grid.appendChild(card);
+    }
+  }
+
+  function render() {
+    renderInto("frames", FRAMES);
+    renderInto("coords", COORDS);
+  }
+
+  // ── controls ───────────────────────────────────────────────────────
+  const root = document.documentElement;
+  const bindPx = (id, varName) => {
+    const el = document.getElementById(id), out = document.getElementById(id + "-o");
+    const apply = () => { root.style.setProperty(varName, el.value + "px"); out.textContent = el.value + "px"; };
+    el.addEventListener("input", apply); apply();
+  };
+  bindPx("size", "--size");
+  bindPx("inlay", "--inlay");
+  bindPx("black", "--black");
+  bindPx("bleed", "--bleed");
+  bindPx("nudge", "--nudge-r");
+
+  const cfs = document.getElementById("cfs"), cfsOut = document.getElementById("cfs-o");
+  const applyCfs = () => {
+    root.style.setProperty("--coord-scale", String(Number(cfs.value) / 100));
+    cfsOut.textContent = cfs.value + "%";
+  };
+  cfs.addEventListener("input", applyCfs);
+  applyCfs();
+
+  // Art scale drives every dialog slice at once, so the corners keep their
+  // proportions relative to the edges — and --pad follows, since it is derived
+  // from the edge thickness rather than set independently.
+  const dsc = document.getElementById("dsc"), dscOut = document.getElementById("dsc-o");
+  const applyScale = () => {
+    const s = Number(dsc.value) / 100;
+    root.style.setProperty("--dsc", String(s));
+    dscOut.textContent = s.toFixed(2);
+  };
+  dsc.addEventListener("input", applyScale);
+  applyScale();
+  bindPx("pad", "--pad-base");
+  bindPx("radius", "--radius");
+  // Seeds the variable as well as binding it, so a picker whose colour has no
+  // :root default (the custom ink) renders correctly before it is first touched.
+  const bindColor = (id, varName) => {
+    const el = document.getElementById(id);
+    const apply = () => root.style.setProperty(varName, el.value);
+    el.addEventListener("input", apply); apply();
+  };
+  for (const id of ["g1", "g2", "g3", "g4"]) bindColor(id, "--" + id);
+  bindColor("ink", "--coord-ink");
+  const angle = document.getElementById("angle"), angleOut = document.getElementById("angle-o");
+  angle.addEventListener("input", () => {
+    root.style.setProperty("--g-angle", angle.value + "deg");
+    angleOut.textContent = angle.value + "°";
+  });
+
+  // Seconds for one full turn. 0 parks the sweep so the angle slider alone
+  // drives the gradient — PAUSED rather than `animation: none`, which would
+  // strip the animated --spin and snap the ring back to its base angle.
+  const speed = document.getElementById("speed"), speedOut = document.getElementById("speed-o");
+  const applySpeed = () => {
+    const s = Number(speed.value);
+    root.style.setProperty("--spin-dur", (s || 1) + "s");
+    root.style.setProperty("--spin-play", s ? "running" : "paused");
+    speedOut.textContent = s ? s + "s" : "off";
+  };
+  speed.addEventListener("input", applySpeed);
+  applySpeed();
+  document.getElementById("theme").addEventListener("change", (e) => { tileTheme = e.target.value; render(); });
+
+  render();
+</script>
+</body>
+</html>

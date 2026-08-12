@@ -11,11 +11,10 @@ import { parsePlacement, type PlacedPiece } from "../board/fen";
 import type { MoveRecord } from "../board/history";
 import {
   applyMove,
-  findKingSquare,
+  checkedKingSquare,
   generateCastling,
   generateEnPassant,
   generateMoves,
-  isInCheck,
   legalMoves,
   type MoveTarget,
 } from "../board/moves";
@@ -31,6 +30,9 @@ import {
 } from "../board/uci";
 import { DifficultyLevel } from "../components/DifficultyLevel";
 import { GameButton } from "../components/GameButton";
+import { GemCost } from "../components/GemCost";
+import { HINT_PER_LEVEL } from "../gems/prices";
+import { useGems, useInvalidateGems } from "../hooks/useGems";
 import { GamePanel } from "../components/GamePanel";
 import { PromotionPicker } from "../components/PromotionPicker";
 import { PuzzleSessionStatus } from "../components/PuzzleSessionStatus";
@@ -48,6 +50,9 @@ import {
   useStartAcademySession,
   useSubmitAcademyMove,
 } from "../hooks/useAcademy";
+import { ONCE_FLAGS, useOnceFlag } from "../hooks/useOnceFlag";
+import { rankingKeys } from "../hooks/useRankings";
+import { PuzzleRatingCostDialog } from "../components/PuzzleRatingCostDialog";
 import { ACADEMY_PATH, enterLabel, hallForPhase } from "../data/academyHalls";
 import type {
   AcademyMoveResult,
@@ -211,6 +216,11 @@ export default function AcademySessionPage() {
   const submit = useSubmitAcademyMove();
   const skip = useSkipAcademyPuzzle();
   const hint = useAcademyHint();
+  const invalidateGems = useInvalidateGems();
+  const { data: gems } = useGems(true);
+  // Every enabled reveal in the Academy bills (its hint level is per puzzle and stops
+  // at 2), so unlike the daily there is no free-hint case to exempt.
+  const canAffordHint = (gems?.balance ?? 0) >= HINT_PER_LEVEL;
 
   // --- board state -----------------------------------------------------------------
   const [pieces, setPieces] = useState<PlacedPiece[]>([]);
@@ -229,6 +239,12 @@ export default function AcademySessionPage() {
   const [busy, setBusy] = useState(false);
   const [setupAnimating, setSetupAnimating] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  /**
+   * Which action is waiting on the one-time rating-cost explainer, or null. Holds the action
+   * rather than a plain boolean so the dialog's copy and confirm button match what was clicked.
+   */
+  const [pendingCostAction, setPendingCostAction] = useState<"hint" | "skip" | null>(null);
+  const ratingCost = useOnceFlag(ONCE_FLAGS.puzzleRatingHintCost);
 
   // --- session progress ------------------------------------------------------------
   const [puzzle, setPuzzle] = useState<AcademySessionPuzzle | null>(null);
@@ -512,17 +528,8 @@ export default function AcademySessionPage() {
     return legalMoves(pieces, { file: piece.file, rank: piece.rank }, targets, defs);
   }, [selected, pieces, defs, interactive, lastRecord, rights, standardDef]);
 
-  /** Flags whichever king is in check — the opponent's first, since a mate is the point. */
-  const checkSquare = useMemo(() => {
-    const opponent: PieceColor = solverColor === "white" ? "black" : "white";
-    if (isInCheck(pieces, opponent, defs)) {
-      return findKingSquare(pieces, opponent);
-    }
-    if (isInCheck(pieces, solverColor, defs)) {
-      return findKingSquare(pieces, solverColor);
-    }
-    return null;
-  }, [pieces, defs, solverColor]);
+  // See checkedKingSquare — the opponent's king is flagged first, which is what a mate wants.
+  const checkSquare = useMemo(() => checkedKingSquare(pieces, solverColor, defs), [pieces, solverColor, defs]);
 
   /**
    * Applies whatever a move or skip produced.
@@ -556,6 +563,9 @@ export default function AcademySessionPage() {
         // too, but this page keeps rendering from `report`, so it must not be told until the
         // player leaves.
         queryClient.invalidateQueries({ queryKey: academyKeys.overview });
+        // The session also moved the puzzle rating, which the leaderboard shows. Same reasoning:
+        // stale elsewhere, irrelevant to what's on screen, so refetch in the background.
+        queryClient.invalidateQueries({ queryKey: rankingKeys.all });
         return;
       }
       if (res.nextPuzzle) {
@@ -693,8 +703,20 @@ export default function AcademySessionPage() {
         setHintLevel(res.level);
         setHintMove(res.toSquare ? { from, to: uciFrom(res.toSquare) } : null);
       },
+      // The button is disabled when the balance is short, so a 402 means the balance
+      // moved between render and click. Said out loud rather than swallowed — the hint
+      // visibly didn't appear, and silence reads as a broken button. Skipping is named
+      // because it is the free way out of a puzzle you're stuck on.
+      onError: (err) => {
+        const short = err instanceof ApiError && err.status === 402;
+        setFeedback({
+          text: short ? "Not enough gems for a hint — skipping is free." : "Couldn't get a hint.",
+          tone: "bad",
+        });
+        invalidateGems();
+      },
     });
-  }, [hint, hintLevel, interactive]);
+  }, [hint, hintLevel, interactive, invalidateGems]);
 
   /** Gives up on this puzzle: scores zero and moves on. No confirmation — see the button. */
   const skipPuzzle = useCallback(() => {
@@ -712,6 +734,36 @@ export default function AcademySessionPage() {
       },
     });
   }, [applyOutcome, interactive, skip]);
+
+  /**
+   * Hint and Skip both cost puzzle rating, and neither reports it at the time — so the FIRST
+   * one a player ever reaches shows the explainer, once ever, and then never again.
+   *
+   * One flag covers both actions deliberately: the explainer teaches the same rule either way,
+   * and being shown it twice for the two buttons would make once-only feel broken.
+   *
+   * Only an un-hinted puzzle is gated. Past that the puzzle is already rated a loss, so warning
+   * about a cost would be describing something already paid.
+   */
+  const requestAction = useCallback(
+    (action: "hint" | "skip") => {
+      if (!ratingCost.seen && hintLevel === 0) {
+        setPendingCostAction(action);
+        return;
+      }
+      if (action === "hint") takeHint();
+      else skipPuzzle();
+    },
+    [hintLevel, ratingCost.seen, skipPuzzle, takeHint],
+  );
+
+  const confirmCostAction = useCallback(() => {
+    const action = pendingCostAction;
+    ratingCost.markSeen();
+    setPendingCostAction(null);
+    if (action === "hint") takeHint();
+    else if (action === "skip") skipPuzzle();
+  }, [pendingCostAction, ratingCost, skipPuzzle, takeHint]);
 
   if (isLoading || catalogLoading) {
     return (
@@ -878,12 +930,22 @@ export default function AcademySessionPage() {
               busy={!interactive}
               hintPending={hint.isPending}
               skipPending={skip.isPending}
-              onHint={takeHint}
-              onSkip={skipPuzzle}
+              canAffordHint={canAffordHint}
+              onHint={() => requestAction("hint")}
+              onSkip={() => requestAction("skip")}
             />
           </Box>
         </Stack>
       )}
+
+      {/* Shown once ever, before the first hint or skip. */}
+      <PuzzleRatingCostDialog
+        open={pendingCostAction !== null}
+        action={pendingCostAction ?? "hint"}
+        gemCost={HINT_PER_LEVEL}
+        onContinue={confirmCostAction}
+        onCancel={() => setPendingCostAction(null)}
+      />
     </Box>
   );
 }
@@ -1009,6 +1071,8 @@ interface SessionActionsProps {
   busy: boolean;
   hintPending: boolean;
   skipPending: boolean;
+  /** Whether the balance covers the next reveal. Gates Hint only — never Skip. */
+  canAffordHint: boolean;
   onHint: () => void;
   onSkip: () => void;
 }
@@ -1022,17 +1086,60 @@ interface SessionActionsProps {
  *
  * Hint before Skip, and Skip kept quiet: skipping exists so a stuck player is never forced to buy a
  * hint, but it scores zero, so it should not be the easier button to reach. No confirmation,
- * deliberately — a dialog in front of the escape hatch defeats the point of having one.
+ * deliberately — a dialog in front of the escape hatch defeats the point of having one. (The
+ * one-time rating-cost explainer is not a confirmation: it fires once ever, not per click.)
+ *
+ * The caption below them is a STANDING reminder, and it is load-bearing rather than decorative:
+ * neither action reports its rating cost when taken, so without it the only thing that ever
+ * explains a drop is a dialog the player may have dismissed months ago. It disappears once a hint
+ * has been taken — by then the cost is paid, and repeating it would just be scolding.
  */
-function SessionActions({ hintLevel, busy, hintPending, skipPending, onHint, onSkip }: SessionActionsProps) {
+function SessionActions({
+  hintLevel,
+  busy,
+  hintPending,
+  skipPending,
+  canAffordHint,
+  onHint,
+  onSkip,
+}: SessionActionsProps) {
+  const priced = hintLevel < 2 && !hintPending;
+  const broke = priced && !canAffordHint;
   return (
-    <Stack direction="row" sx={{ gap: 1.5, mt: 2, flexWrap: "wrap" }}>
-      <GameButton variant="secondary" size="small" onClick={onHint} disabled={busy || hintPending || hintLevel >= 2}>
-        {hintLevel >= 2 ? "No More Hints" : hintPending ? "…" : hintLevel === 1 ? "Hint: Move" : "Hint: Piece"}
-      </GameButton>
-      <GameButton variant="secondary" size="small" onClick={onSkip} disabled={busy || skipPending}>
-        {skipPending ? "…" : "Skip"}
-      </GameButton>
+    <Stack sx={{ gap: 0.5, mt: 2 }}>
+      <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap" }}>
+        <GameButton
+          variant="secondary"
+          size="small"
+          onClick={onHint}
+          disabled={busy || hintPending || hintLevel >= 2 || !canAffordHint}
+        >
+          {hintLevel >= 2 ? "No More Hints" : hintPending ? "…" : hintLevel === 1 ? "Hint: Move" : "Hint: Piece"}
+          {/* The Academy's hint level is per PUZZLE and stops at 2, so unlike the daily
+              every enabled reveal here is billable — no cap check needed. */}
+          {priced && <GemCost amount={HINT_PER_LEVEL} />}
+        </GameButton>
+        {/* Skip is NEVER gated on the balance. It is the escape hatch that makes a zero
+            balance survivable, and gating it would make being broke a dead end — which is
+            the one thing the gem economy must not do. */}
+        <GameButton variant="secondary" size="small" onClick={onSkip} disabled={busy || skipPending}>
+          {skipPending ? "…" : "Skip"}
+        </GameButton>
+      </Stack>
+      {/* Affordability wins over the rating reminder: a disabled button needs its reason
+          more than a cost needs restating. It names Skip, because the useful thing to know
+          at zero gems is what still works. */}
+      {broke ? (
+        <Typography sx={{ color: TEXT_MUTED, fontSize: "0.72rem", lineHeight: 1.4 }}>
+          Not enough gems for a hint — skipping is still free
+        </Typography>
+      ) : (
+        hintLevel === 0 && (
+          <Typography sx={{ color: TEXT_MUTED, fontSize: "0.72rem", lineHeight: 1.4 }}>
+            Either one counts this puzzle as a loss for your puzzle rating
+          </Typography>
+        )
+      )}
     </Stack>
   );
 }

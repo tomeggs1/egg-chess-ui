@@ -10,11 +10,21 @@ import { GamePanel } from "../components/GamePanel";
 import { PromotionPicker } from "../components/PromotionPicker";
 import { DifficultyLevel } from "../components/DifficultyLevel";
 import { GameButton } from "../components/GameButton";
+import { GemCost } from "../components/GemCost";
+import { HINT_PER_LEVEL, hintWillCharge } from "../gems/prices";
 import { WinConfetti } from "../components/WinConfetti";
 import { DailyHistoryPanel } from "../components/DailyHistoryPanel";
 import { XpGain } from "../components/XpGain";
+import { StreakRepairOffer } from "../components/StreakRepairOffer";
+import { useInvalidateGems, useGems, useSetGemBalance } from "../hooks/useGems";
+import type { GemAward } from "../api/gems";
+import { ApiError } from "../api/client";
+import { PuzzleRatingCostDialog } from "../components/PuzzleRatingCostDialog";
+import { ONCE_FLAGS, useOnceFlag } from "../hooks/useOnceFlag";
 import type { XpAward } from "../api/xp";
 import { xpKey } from "../hooks/useXp";
+import { rankingKeys } from "../hooks/useRankings";
+import { academyKeys } from "../hooks/useAcademy";
 import { useGameCatalog } from "../data/GameCatalogContext";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
 import type { PieceDefinition } from "../data/types";
@@ -27,7 +37,7 @@ import {
   useRequestPuzzleHint,
   useSubmitPuzzleMove,
 } from "../hooks/useDailyPuzzle";
-import type { PuzzleStatus } from "../api/puzzles";
+import type { PuzzleRatingChange, PuzzleStatus } from "../api/puzzles";
 import {
   ACCENT_PRIMARY,
   ACCENT_GREEN,
@@ -109,6 +119,9 @@ export default function DailyPuzzlePage() {
   const submit = useSubmitPuzzleMove(viewDate);
   const hint = useRequestPuzzleHint(viewDate);
   const queryClient = useQueryClient();
+  const setGemBalance = useSetGemBalance();
+  const invalidateGems = useInvalidateGems();
+  const { data: gems } = useGems(isAuthenticated);
 
   const standardDef = definitions.find((d) => d.id === "standard");
 
@@ -143,6 +156,16 @@ export default function DailyPuzzlePage() {
   // The XP earned on THIS live solve — drives the XpGain moment. Null when
   // opening an already-solved puzzle (the award only rides a fresh solve).
   const [xpAward, setXpAward] = useState<XpAward | null>(null);
+  // Gems from the same solve, shown inside the XpGain panel. Same lifetime as the XP
+  // award: a fresh solve only, cleared when the puzzle is reopened.
+  const [gemAward, setGemAward] = useState<GemAward | null>(null);
+  // The rating movement, from a fresh solve or (on a revisit) the stored delta.
+  // Two sources because only a live solve carries the full change; see ratingRow.
+  const [ratingChange, setRatingChange] = useState<PuzzleRatingChange | null>(null);
+  const [ratingDelta, setRatingDelta] = useState<number | null>(null);
+  // Gates the first-ever hint behind the cost explainer. Persisted, so it's once per device.
+  const [costDialogOpen, setCostDialogOpen] = useState(false);
+  const hintCost = useOnceFlag(ONCE_FLAGS.puzzleRatingHintCost);
   // Whether today's puzzle is solved. Tracked separately from `status` (which
   // follows whichever day is on the board) so the History calendar stays visible
   // while the player browses past days.
@@ -162,7 +185,18 @@ export default function DailyPuzzlePage() {
 
   // The streak only matters once TODAY is solved; fetch it then. Solving a past
   // day never changes it, so don't fetch/show it while browsing history.
-  const streak = useDailyStreak(isAuthenticated && viewDate === null && status === "SOLVED");
+  /**
+   * The streak, fetched for TODAY's view whether or not today is solved.
+   *
+   * It used to be gated on `status === "SOLVED"`, because the streak block only shows
+   * once today is done. That gate can't stay: the response now also carries whether a
+   * repair is on offer, and a repair is offered precisely when yesterday was MISSED —
+   * which is exactly when the player probably hasn't solved today either. Gating the
+   * fetch on a solve would hide the offer from most of the people entitled to it, and
+   * the window is only the current day. The DISPLAY is still gated below.
+   */
+  const streak = useDailyStreak(isAuthenticated && viewDate === null);
+  const repairableDate = streak.data?.repairableDate ?? null;
 
   // Build the board from the puzzle: start position + setup move + confirmed moves.
   useEffect(() => {
@@ -177,6 +211,11 @@ export default function DailyPuzzlePage() {
     setHintLevel(0);
     setCelebrate(false); // don't re-celebrate when opening an already-solved puzzle
     setXpAward(null); // the XP moment only fires on a fresh solve, not on reopen
+    setGemAward(null);
+    // Same rule for the live rating change; the STORED delta survives a reopen, which is what
+    // lets a revisited day still show what its puzzle was worth.
+    setRatingChange(null);
+    setRatingDelta(daily.ratingDelta);
     const isTodayPuzzle = daily.puzzleDate === new Date().toISOString().slice(0, 10);
     // Remember a solved "today" so the History panel stays up while browsing.
     if (isTodayPuzzle && daily.status === "SOLVED") setTodaySolved(true);
@@ -311,6 +350,24 @@ export default function DailyPuzzlePage() {
             setXpAward(res.xpAward);
             queryClient.invalidateQueries({ queryKey: xpKey });
           }
+          // Gems from the same solve: the base, the clean bonus, any streak milestone,
+          // and whatever the XP level-ups paid. The response reports the resulting
+          // balance, so seed it rather than refetching — the nav count then moves at
+          // the same moment the panel appears.
+          if (res.gemAward) {
+            setGemAward(res.gemAward);
+            setGemBalance(res.gemAward.balance);
+          }
+          // Null when a hint already settled this puzzle as a loss — the rating moved then, so
+          // there's nothing new to report and the stored delta (already held) stands.
+          if (res.puzzleRating) {
+            setRatingChange(res.puzzleRating);
+            setRatingDelta(res.puzzleRating.delta);
+            // The daily feeds the same rating the Academy header and the leaderboard show, so
+            // both are now stale even though neither belongs to this page.
+            queryClient.invalidateQueries({ queryKey: rankingKeys.all });
+            queryClient.invalidateQueries({ queryKey: academyKeys.overview });
+          }
           // Refresh the calendar + streak so the new solve shows immediately.
           queryClient.invalidateQueries({ queryKey: dailyPuzzleKeys.history });
           queryClient.invalidateQueries({ queryKey: dailyPuzzleKeys.streak });
@@ -355,9 +412,60 @@ export default function DailyPuzzlePage() {
         setHintLevel(res.level);
         // level 2: also outline the destination
         setHintMove(res.toSquare ? { from, to: uciFrom(res.toSquare) } : null);
+        // A hint settles the rating as a loss server-side, and the response deliberately
+        // doesn't say so — so refresh the surfaces that DO show the rating.
+        if (res.level === 1) {
+          queryClient.invalidateQueries({ queryKey: rankingKeys.all });
+          queryClient.invalidateQueries({ queryKey: academyKeys.overview });
+        }
+      },
+      // The button is disabled when the balance is short, so a 402 here means the
+      // balance moved between render and click (a hint taken in another tab, say).
+      // Reported in the feedback line rather than swallowed: the hint visibly didn't
+      // happen, and silence would read as a broken button.
+      onError: (err) => {
+        const short = err instanceof ApiError && err.status === 402;
+        setFeedback({
+          text: short ? "Not enough gems for a hint." : "Couldn't get a hint — try again.",
+          tone: "bad",
+        });
+        // The balance the client held was wrong; go and find the real one.
+        invalidateGems();
       },
     });
   }
+
+  /**
+   * The Hint button's click. Gates the FIRST-ever hint behind the cost explainer, then never
+   * again — the standing caption under the button is what reminds afterwards.
+   *
+   * Only the first hint level is gated: by level 2 the puzzle is already rated a loss, so a
+   * warning would be describing a cost that has already been paid.
+   */
+  function handleHintClick() {
+    if (!hintCost.seen && hintLevel === 0) {
+      setCostDialogOpen(true);
+      return;
+    }
+    requestHint();
+  }
+
+  function confirmHintCost() {
+    hintCost.markSeen();
+    setCostDialogOpen(false);
+    requestHint();
+  }
+
+  /**
+   * Whether the NEXT reveal on this puzzle bills, and whether it can be paid for.
+   *
+   * The two are separate because the daily's charge cap means a hint can be free: past
+   * {@link hintWillCharge}, later plies still escalate hints but stop billing, so a
+   * player with nothing must NOT be blocked from them. Gating on the balance alone
+   * would lock a broke player out of help the server would have given away.
+   */
+  const hintChargeable = hintWillCharge(hintsUsed);
+  const canAffordHint = !hintChargeable || (gems?.balance ?? 0) >= HINT_PER_LEVEL;
 
   if (isLoading || catalogLoading) {
     return (
@@ -503,8 +611,14 @@ export default function DailyPuzzlePage() {
           }}
         >
           {/* Streak floats above the puzzle panel (up into the header space) when
-              solved — absolutely positioned so it doesn't shift the board or panel. */}
-          {viewDate === null && status === "SOLVED" && streak.data && (
+              solved — absolutely positioned so it doesn't shift the board or panel.
+
+              The repair offer does NOT use this slot, even though it replaces this block
+              conceptually. The slot is a fixed sliver of header space sized for one line of
+              streak count, and the offer is three times as tall (heading, explanation,
+              button, caption) — floated there it simply ran off the top of the page. It
+              renders in flow at the top of the scrolling column below instead. */}
+          {viewDate === null && !repairableDate && status === "SOLVED" && streak.data && (
             <Box
               sx={{
                 // Desktop: float above the panel (up into the header) so nothing
@@ -559,6 +673,16 @@ export default function DailyPuzzlePage() {
             {/* Panels pinned to 300px so they match the streak above; the
                 scrollbar sits in the column's spare width to their right. */}
             <Box sx={{ width: { xs: "100%", md: 300 }, display: "flex", flexDirection: "column", gap: 2 }}>
+            {/* First in the column, above the puzzle's own panel: a broken streak is the most
+                time-critical thing on the page (the offer dies at midnight). In flow rather
+                than in the floating streak slot, because it is far too tall for it. */}
+            {viewDate === null && repairableDate && (
+              <StreakRepairOffer
+                date={repairableDate}
+                repairsLeft={streak.data?.repairsRemainingThisMonth ?? 0}
+                balance={gems?.balance ?? 0}
+              />
+            )}
             <GamePanel inset={3} surface={SURFACE_800} sx={{ borderRadius: 0, width: "100%" }}>
             <Stack sx={{ gap: 1.25 }}>
               <Typography sx={panelHeadingSx}>{panelTitle}</Typography>
@@ -605,34 +729,109 @@ export default function DailyPuzzlePage() {
                         {(cleanSolve ?? wrongMoves === 0) ? "Yes" : "No"}
                       </Typography>
                     </InfoRow>
+                    {/* The daily's completion panel IS its report card — it's one puzzle a day,
+                        so this is the parallel of the Academy session total rather than the
+                        per-puzzle noise that was deliberately left out.
+
+                        `!= null` because 0 is a real delta (a draw against an evenly-matched
+                        puzzle barely moves anything) and must not be hidden as falsy. */}
+                    {ratingDelta != null && (
+                      <InfoRow label="Puzzle rating">
+                        <Stack direction="row" sx={{ alignItems: "baseline", gap: 0.75 }}>
+                          {/* The live figure only exists on a fresh solve; a revisit has the
+                              stored delta alone, so the absolute rating is omitted rather than
+                              paired with an old delta it didn't cause. */}
+                          {ratingChange && <Typography sx={infoValueSx}>{ratingChange.rating}</Typography>}
+                          <Typography
+                            sx={{
+                              ...infoValueSx,
+                              fontWeight: 700,
+                              color:
+                                ratingDelta > 0 ? COLOR_SUCCESS : ratingDelta < 0 ? COLOR_ERROR : TEXT_SECONDARY,
+                            }}
+                          >
+                            {ratingDelta > 0 ? `+${ratingDelta}` : ratingDelta}
+                          </Typography>
+                        </Stack>
+                      </InfoRow>
+                    )}
+                    {ratingChange?.provisional && (
+                      <Typography sx={{ color: TEXT_MUTED, fontSize: "0.75rem", mt: -0.5 }}>
+                        Provisional — your rating is still settling.
+                      </Typography>
+                    )}
                   </Stack>
-                  {xpAward && <XpGain award={xpAward} onDismiss={() => setXpAward(null)} />}
+                  {xpAward && (
+                    <XpGain
+                      award={xpAward}
+                      gems={gemAward}
+                      onDismiss={() => {
+                        setXpAward(null);
+                        setGemAward(null);
+                      }}
+                    />
+                  )}
                 </>
               )}
             </Stack>
           </GamePanel>
 
           {isAuthenticated && (status === "NOT_STARTED" || status === "IN_PROGRESS") && (
-            <GameButton
-              variant="secondary"
-              onClick={requestHint}
-              disabled={busy || hint.isPending || hintLevel >= 2}
-              sx={{ alignSelf: "flex-start" }}
-            >
-              Hint
-            </GameButton>
+            <Stack sx={{ gap: 0.5, alignItems: "flex-start" }}>
+              <GameButton
+                variant="secondary"
+                onClick={handleHintClick}
+                disabled={busy || hint.isPending || hintLevel >= 2 || !canAffordHint}
+              >
+                Hint
+                {/* Only while the next reveal is actually billable. The daily's hint level
+                    resets each ply, so past the per-puzzle cap hints keep working for free
+                    and a price here would be a lie. */}
+                {hintChargeable && <GemCost amount={HINT_PER_LEVEL} />}
+              </GameButton>
+              {/* The standing reminder. Nothing at hint time reports the rating drop, so without
+                  this the only explanation is a dialog the player may have dismissed months ago.
+                  Dropped once a hint is taken — by then the cost is paid and repeating it is
+                  just scolding.
+
+                  The affordability line takes precedence: a disabled button needs its reason more
+                  than a paid cost needs restating. It also says what still works, because nothing
+                  here is actually blocked — the daily allows unlimited attempts, so a broke player
+                  can still finish the puzzle, just unaided. */}
+              {!canAffordHint ? (
+                <Typography sx={{ color: TEXT_MUTED, fontSize: "0.72rem", lineHeight: 1.4 }}>
+                  Not enough gems for a hint — you can still keep trying
+                </Typography>
+              ) : (
+                hintLevel === 0 && (
+                  <Typography sx={{ color: TEXT_MUTED, fontSize: "0.72rem", lineHeight: 1.4 }}>
+                    Counts as a loss for your puzzle rating
+                  </Typography>
+                )
+              )}
+            </Stack>
           )}
 
               {todaySolved && (
                 <DailyHistoryPanel
                   activeDate={viewDate}
                   onSelectDate={(date) => setViewDate(date === todayStr ? null : date)}
+                  repairableDate={repairableDate}
                 />
               )}
             </Box>
           </Box>
         </Box>
       </Box>
+
+      {/* Shown once ever, before the player's first hint. */}
+      <PuzzleRatingCostDialog
+        open={costDialogOpen}
+        action="hint"
+        gemCost={hintChargeable ? HINT_PER_LEVEL : 0}
+        onContinue={confirmHintCost}
+        onCancel={() => setCostDialogOpen(false)}
+      />
     </Box>
   );
 }

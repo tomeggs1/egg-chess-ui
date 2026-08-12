@@ -1,6 +1,7 @@
 // Puzzle Academy. Every endpoint requires authentication — unlike the daily
 // puzzle, there is nothing here that isn't per-player progress.
 import { api } from "./client";
+import type { GemAward } from "./gems";
 import type { PuzzleHint } from "./puzzles";
 
 /** The three halls. Matches the server's AcademyPhase. */
@@ -54,6 +55,17 @@ export interface AcademyOverview {
   masteredThemes: number;
   inProgressThemes: number;
   notStartedThemes: number;
+  /**
+   * The player's puzzle SKILL rating, shown at the top of the Academy.
+   *
+   * Deliberately unlike `masteryPoints` beside it: mastery only rises and rewards volume,
+   * while this can fall. Fed by both the daily puzzle and Academy sessions, so it moves even
+   * on days the player never opens the Academy.
+   */
+  puzzleRating: number;
+  puzzlesRated: number;
+  /** True until `puzzlesRated` reaches the leaderboard floor; until then the rating swings. */
+  puzzleRatingProvisional: boolean;
   /** The theme last worked on, for "continue" — null if none yet. */
   lastThemeKey: string | null;
   /**
@@ -128,6 +140,13 @@ export interface AcademySessionPuzzleResult {
   outcome: AcademyPuzzleOutcome | null;
   /** This puzzle's contribution, 0..1 — accuracy x hint multiplier, 0 if unsolved. */
   score: number;
+  /**
+   * Puzzle-rating movement this puzzle caused, or null if it wasn't rated (never reached).
+   *
+   * Not currently rendered — the report card shows the session TOTAL rather than ten
+   * per-puzzle tickers. Kept because the server sends it and this file mirrors the DTOs.
+   */
+  ratingDelta: number | null;
 }
 
 /**
@@ -159,6 +178,16 @@ export interface AcademyReportCard {
    * therefore a LOWER bound on real time; understating is the safe direction for a "Time" figure.
    */
   elapsedSeconds: number;
+  /**
+   * Net puzzle-rating change across the session — the sum of the ten puzzles' deltas, and
+   * NEGATIVE on a bad session.
+   *
+   * Unlike the mastery fields below, this is NOT nulled when an old session is re-read: the
+   * per-puzzle deltas were stored on the day and never change, so their sum is a stored fact
+   * rather than a comparison against a moving present. Null only if nothing was rated at all,
+   * which is distinct from a net zero (wins and losses cancelling is a real outcome).
+   */
+  ratingChange: number | null;
   // Mastery movement caused by THIS session. Null when re-reading an old one —
   // see the nulls note above.
   themePointsBefore: number | null;
@@ -177,6 +206,13 @@ export interface AcademyReportCard {
   themePointsForNextLevel: number | null;
   leveledUp: boolean | null;
   masteredNow: boolean | null;
+  /**
+   * Gems this session paid — mastery levels crossed, plus whatever its XP level-ups
+   * granted. Null when it paid none, and also null on a RE-READ of an old session:
+   * like the mastery figures above it is a point-in-time award, so reporting 0 later
+   * would be misleading rather than merely empty.
+   */
+  gemAward: GemAward | null;
 }
 
 /** A training session: where the player is, and what to render. */

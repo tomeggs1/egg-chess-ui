@@ -4,12 +4,14 @@ import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { GamePanel } from "./GamePanel";
+import { SmallIcon } from "./SmallIcon";
 import { useDailyHistory } from "../hooks/useDailyPuzzle";
 import type { DailyHistoryEntry } from "../api/puzzles";
 import {
   ACCENT_INTERACTIVE,
   ACCENT_INTERACTIVE_SOFT,
   ACCENT_PRIMARY,
+  COLOR_ERROR,
   COLOR_WARNING,
   SURFACE_800,
   SURFACE_BORDER,
@@ -27,6 +29,15 @@ interface DailyHistoryPanelProps {
   activeDate?: string | null;
   /** Open a past (or today's) puzzle from the calendar. */
   onSelectDate?: (date: string) => void;
+  /**
+   * The day a streak repair is currently offered for, if any.
+   *
+   * Marked so the calendar and the repair offer agree about which day is the
+   * problem. Without it the gap that broke a streak is invisible here — a missed
+   * day looks like any other unattempted day, and a LATE solve (which doesn't count
+   * toward the streak) looks like an ordinary solve.
+   */
+  repairableDate?: string | null;
 }
 
 /**
@@ -39,7 +50,7 @@ interface DailyHistoryPanelProps {
  * gem-blue hover, and the day currently on the board carries a persistent
  * gem-blue ring so the player can see where they are.
  */
-export function DailyHistoryPanel({ activeDate, onSelectDate }: DailyHistoryPanelProps) {
+export function DailyHistoryPanel({ activeDate, onSelectDate, repairableDate }: DailyHistoryPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const now = useMemo(() => new Date(), []);
   const [ym, setYm] = useState(() => ({ year: now.getUTCFullYear(), month: now.getUTCMonth() })); // month 0-based
@@ -146,6 +157,13 @@ export function DailyHistoryPanel({ activeDate, onSelectDate }: DailyHistoryPane
                   const isActive = dateStr === activeDateStr;
 
                   const solved = entry?.status === "SOLVED";
+                  // Bought back with a streak repair. Kept distinct from `solved` on
+                  // purpose: it counts for the streak but the puzzle was never solved,
+                  // and drawing it with the same green check would be a lie about the
+                  // player's record. It also outranks the attempted-but-unsolved styling
+                  // below — a day that was left in progress AND then repaired is more
+                  // usefully labelled "repaired".
+                  const repaired = entry?.repaired === true;
                   // Playable: any past (or today's) day that isn't already solved,
                   // and isn't the day already on the board. Solved days can't be
                   // redone, so they aren't clickable. Today is clickable to return
@@ -167,7 +185,12 @@ export function DailyHistoryPanel({ activeDate, onSelectDate }: DailyHistoryPane
                     fontWeight: 600,
                     color: solved ? TEXT_PRIMARY : TEXT_SECONDARY,
                   };
-                  if (entry && !solved) {
+                  if (repaired) {
+                    // Gem-blue and DASHED: the colour says gems paid for it, the dash
+                    // says the day was never actually played.
+                    cellSx.border = `1px dashed ${ACCENT_INTERACTIVE}`;
+                    cellSx.color = TEXT_SECONDARY;
+                  } else if (entry && !solved) {
                     // Attempted but not solved (in progress / gave up).
                     cellSx.border = `1px solid ${COLOR_WARNING}`;
                     cellSx.color = COLOR_WARNING;
@@ -176,6 +199,15 @@ export function DailyHistoryPanel({ activeDate, onSelectDate }: DailyHistoryPane
                   } else if (!solved) {
                     // Past day with no attempt — missed.
                     cellSx.color = TEXT_MUTED;
+                  }
+                  // The break itself: the day a repair is being offered for. Dashed RED
+                  // reads as a gap in the run, and it pairs with the repaired styling —
+                  // the same dash, recoloured from the break to gem-blue once bought.
+                  // Applied before the today/active rings below so those still win; the
+                  // repairable day is always yesterday, so it can only collide with the
+                  // active ring, and knowing which day is on the board matters more.
+                  if (repairableDate && dateStr === repairableDate) {
+                    cellSx.border = `1px dashed ${COLOR_ERROR}`;
                   }
                   if (isToday) {
                     cellSx.border = `2px solid ${ACCENT_PRIMARY}`;
@@ -198,18 +230,30 @@ export function DailyHistoryPanel({ activeDate, onSelectDate }: DailyHistoryPane
                       sx={cellSx}
                       onClick={clickable ? () => onSelectDate?.(dateStr) : undefined}
                       role={clickable ? "button" : undefined}
-                      aria-label={clickable ? `Play the ${dateStr} puzzle` : undefined}
+                      aria-label={
+                        repaired
+                          ? `${dateStr} — streak repaired${clickable ? ", playable" : ""}`
+                          : clickable
+                            ? `Play the ${dateStr} puzzle`
+                            : undefined
+                      }
                     >
                       <Box component="span" sx={{ lineHeight: 1 }}>
                         {day}
                       </Box>
-                      {solved && (
-                        <Box
-                          component="img"
-                          src={GreenCheck}
-                          alt="Solved"
-                          sx={{ width: 13, height: 13, display: "block", objectFit: "contain" }}
-                        />
+                      {/* One marker per cell, and repaired wins: a repaired day is not
+                          solved, so it must never carry the green check. */}
+                      {repaired ? (
+                        <SmallIcon name="gem" size={13} />
+                      ) : (
+                        solved && (
+                          <Box
+                            component="img"
+                            src={GreenCheck}
+                            alt="Solved"
+                            sx={{ width: 13, height: 13, display: "block", objectFit: "contain" }}
+                          />
+                        )
                       )}
                     </Box>
                   );

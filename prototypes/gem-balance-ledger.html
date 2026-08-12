@@ -1,0 +1,200 @@
+<!doctype html>
+<!--
+  Refining variant E (ledger rule) for the Gems balance.
+
+  Two weaknesses to fix: it is the least findable of the set (no shape to catch the
+  eye), and a flat rule becomes a visible stub at 56px. The fading gilt gradient
+  borrows the Rankings tab indicator's formula (brightest at centre, transparent at
+  both ends), which can't read as cut off at any width.
+
+  Numerals stay Roboto with tabular figures even though Cinzel is the display face:
+  the count animates, and the theme reserves the numeric font for figures that change.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gem balance — ledger rule refinements</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<style>
+  :root {
+    --surface-900:#16130f; --surface-800:#211c17; --surface-700:#2c251e;
+    --text-primary:#f2e9d8; --text-muted:#9a8b74;
+    --gold:#c9a227; --gold-bright:#e0bf6a; --gold-deep:#8c6f18;
+    --border:#4e4133;
+    --carved: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55);
+  }
+  body { margin:0; background:#221f1a; font-family:'EB Garamond',Georgia,serif; color:var(--text-primary); padding:28px 30px 40px; }
+  h1 { font-family:'Cinzel',serif; font-size:19px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--text-muted); font-size:13px; margin:0 0 22px; max-width:880px; line-height:1.5; }
+  .grid { display:flex; flex-wrap:wrap; gap:24px; }
+  .v { width:250px; }
+  .vh { font-family:'Cinzel',serif; font-size:12.5px; color:var(--gold-bright); margin:0 0 2px; }
+  .vd { color:var(--text-muted); font-size:11px; line-height:1.45; margin:0 0 8px; min-height:28px; }
+  .rail { background:var(--surface-700); padding:10px 0 8px; display:flex; flex-direction:column; justify-content:flex-end; }
+  .rail.exp { width:220px; } .rail.col { width:56px; }
+  .footer { display:flex; flex-direction:column; gap:10px; }
+  .pe { padding:0 10px; } .pc { padding:0 6px; }
+  .pair { display:flex; gap:10px; align-items:flex-start; }
+
+  /* the gem row */
+  .g { position:relative; display:flex; align-items:center; justify-content:center; gap:.34em;
+       line-height:1; padding-top:9px; }
+  .g.col { flex-direction:column; gap:2px; }
+  .num { font-family:'Roboto',system-ui,sans-serif; font-weight:500; font-variant-numeric:tabular-nums; font-size:.9rem; }
+  .num.big { font-size:1rem; }
+  .num.gold { color:var(--gold-bright); }
+  .g img { width:auto; display:block; }
+  .i17 img { height:17px; } .i20 img { height:20px; }
+
+  /* rules */
+  .r-flat::before  { content:""; position:absolute; top:0; left:0; right:0; height:1px; background:rgba(201,162,39,.38); }
+  .r-fade::before  { content:""; position:absolute; top:0; left:0; right:0; height:1px;
+    background:linear-gradient(90deg, transparent 0%, var(--gold) 28%, var(--gold-bright) 50%, var(--gold) 72%, transparent 100%); }
+  .r-fade2::before { content:""; position:absolute; top:0; left:0; right:0; height:2px;
+    background:linear-gradient(90deg, transparent 0%, var(--gold) 28%, var(--gold-bright) 50%, var(--gold) 72%, transparent 100%);
+    opacity:.85; }
+  .r-none::before { content:none; }
+
+  /* flash: the rule brightens and the number lifts */
+  .flash.r-fade::before { background:linear-gradient(90deg, transparent 0%, var(--gold-bright) 24%, #fff3cf 50%, var(--gold-bright) 76%, transparent 100%);
+    box-shadow:0 0 6px rgba(224,191,106,.5); }
+  .float { position:absolute; top:-13px; right:14px; font-size:.72rem; font-weight:700;
+           font-family:'Roboto',system-ui,sans-serif; text-shadow:0 1px 2px rgba(0,0,0,.85); }
+  .float.earn { color:#ffdf8a; } .float.spend { color:#9fc3ef; }
+
+  /* mock card */
+  .card { background:var(--surface-800); border:1px solid #3a3128; border-radius:5px; padding:10px 8px 8px;
+          box-shadow:var(--carved); text-align:center; position:relative; margin-top:16px; }
+  .card .av { width:42px; height:42px; border-radius:50%; background:#4a3c2c; border:2px solid var(--gold-deep); margin:-21px auto 6px; }
+  .card .name { font-family:'Cinzel',serif; font-size:12.5px; }
+  .card .title { font-family:'Cinzel',serif; font-size:10.5px; color:var(--gold); letter-spacing:.06em; }
+  .card .bar { height:5px; background:var(--surface-900); border-radius:1px; margin-top:7px; box-shadow:var(--carved); }
+  .card .bar i { display:block; height:100%; width:62%; background:linear-gradient(var(--gold-bright),var(--gold-deep)); border-radius:1px; }
+  .avonly { width:32px; height:32px; border-radius:50%; background:#4a3c2c; border:2px solid var(--gold-deep); margin:0 auto; }
+  .iconrow { display:flex; justify-content:center; gap:6px; margin-top:4px; color:var(--text-muted); font-size:9.5px; }
+</style>
+</head>
+<body>
+
+<h1>Gems balance — ledger rule, refined</h1>
+<p class="note">
+  Varying the rule (flat vs fading vs 2px), the numeral colour, and the gem size. The fading rule
+  reuses the Rankings tab-indicator gradient, so it never reads as cut off — which is what makes it
+  survive the 56px rail where a flat rule becomes a stub.
+</p>
+
+<div class="grid">
+
+  <div class="v">
+    <p class="vh">E1 · flat rule, cream</p>
+    <p class="vd">As first shown. The rule ends hard at both edges.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-flat i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-flat i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">E2 · fading rule, cream</p>
+    <p class="vd">Brightest at centre, transparent at the ends. Reads intentional at any width.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-fade i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-fade i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">E3 · fading rule, gold numeral</p>
+    <p class="vd">Gold figures buy back the findability the box gave up.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-fade i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num gold">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-fade i17"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num gold">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">E4 · bigger gem, bigger figure</p>
+    <p class="vd">Gem 20px, numeral 1rem. With no container, size is the only presence available.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-fade i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-fade i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">E5 · 2px rule, gold numeral</p>
+    <p class="vd">A heavier rule reads as a section cap rather than a hairline.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-fade2 i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-fade2 i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">E6 · no rule when collapsed</p>
+    <p class="vd">Expanded keeps the rule; the 56px rail drops it, since there is nothing to divide.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g r-fade i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col r-none i20" style="padding-top:0"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="v">
+    <p class="vh">Change states (on E4/E6)</p>
+    <p class="vd">The rule lights and a floater rises. No box means the flash has to live in the rule.</p>
+    <div class="rail exp" style="min-height:0"><div class="footer">
+      <div class="pe"><div class="g r-fade i20 flash"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">130</span><span class="float earn">+2</span></div></div>
+      <div class="pe" style="margin-top:14px"><div class="g r-fade i20 flash"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold">127</span><span class="float spend">-1</span></div></div>
+      <div class="pe" style="margin-top:14px"><div class="g r-fade i20"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num big gold" style="color:var(--text-muted)">—</span></div></div>
+    </div></div>
+    <p class="vd" style="margin-top:8px">earn / spend / loading</p>
+  </div>
+
+</div>
+</body>
+</html>

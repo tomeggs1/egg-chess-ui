@@ -9,6 +9,7 @@ import {
   startAcademySession,
   submitAcademyMove,
 } from "../api/academy";
+import { useSetGemBalance } from "./useGems";
 
 export const academyKeys = {
   overview: ["academy", "overview"] as const,
@@ -107,15 +108,44 @@ export function useStartAcademySession() {
  * and mastery has actually moved.
  */
 export function useSubmitAcademyMove() {
-  return useMutation({ mutationFn: (move: string) => submitAcademyMove(move) });
+  const setGemBalance = useSetGemBalance();
+  return useMutation({
+    mutationFn: (move: string) => submitAcademyMove(move),
+    // A session-completing move pays Gems (mastery levels crossed, plus anything its
+    // XP level-ups granted) and reports the resulting balance on the report card. Done
+    // here rather than in the page so it cannot be forgotten by a second caller — and
+    // note this is the ONLY mutation in the solve loop that touches a query at all;
+    // the rest deliberately don't (see the comment above the move hooks).
+    onSuccess: (result) => {
+      if (result.reportCard?.gemAward) {
+        setGemBalance(result.reportCard.gemAward.balance);
+      }
+    },
+  });
 }
 
 export function useSkipAcademyPuzzle() {
-  return useMutation({ mutationFn: skipAcademyPuzzle });
+  const setGemBalance = useSetGemBalance();
+  return useMutation({
+    mutationFn: skipAcademyPuzzle,
+    // A skip can also be the action that finishes the session, so it carries a report
+    // card too — and therefore the gem award.
+    onSuccess: (result) => {
+      if (result.reportCard?.gemAward) {
+        setGemBalance(result.reportCard.gemAward.balance);
+      }
+    },
+  });
 }
 
 export function useAcademyHint() {
-  return useMutation({ mutationFn: requestAcademyHint });
+  const setGemBalance = useSetGemBalance();
+  return useMutation({
+    mutationFn: requestAcademyHint,
+    // As with the daily: the response reports the balance the charge left, so the
+    // counter updates without a refetch per reveal.
+    onSuccess: (hint) => setGemBalance(hint.gemBalance),
+  });
 }
 
 /**

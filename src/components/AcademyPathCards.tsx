@@ -35,7 +35,7 @@ const BANNER_WIDTH = "40%";
 /** Matches the mastery panel's section label, so the two read as one page. */
 const SECTION_LABEL_SX = {
   color: ACCENT_PRIMARY,
-  fontSize: "1.1rem",
+  fontSize: "1.2rem",
   letterSpacing: "0.08em",
   fontWeight: 600,
 } as const;
@@ -94,7 +94,7 @@ export function AcademyPathCards({ overview }: AcademyPathCardsProps) {
 
   return (
     <Box>
-      <Stack direction="row" sx={{ width: "100%", alignItems: "center", gap: 1.5, mb: 1.5, justifyContent: "center" }}>
+      <Stack direction="row" sx={{ width: "100%", alignItems: "center", gap: 1.5, mb: 3, justifyContent: "center" }}>
         <Box
           component="img"
           src={titleFlairLeft}

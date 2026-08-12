@@ -8,6 +8,10 @@ import { Board } from "../board/Board";
 import { GameButton } from "./GameButton";
 import { GamePanel } from "./GamePanel";
 import { parsePlacement } from "../board/fen";
+import { checkedKingSquare } from "../board/moves";
+import { useGameCatalog } from "../data/GameCatalogContext";
+import type { PieceType } from "../data/pieceThemes";
+import type { PieceDefinition } from "../data/types";
 import { applyUci, lastMoveOf } from "../board/uci";
 import type { AcademySessionPuzzle } from "../api/academy";
 import {
@@ -50,6 +54,7 @@ interface AcademyPuzzleReviewProps {
  * path as stepping forwards and cannot drift from it.
  */
 export function AcademyPuzzleReview({ puzzle, size, exitLabel, onExit }: AcademyPuzzleReviewProps) {
+  const { definitions } = useGameCatalog();
   const line = useMemo(() => [puzzle.setupMove, ...puzzle.movesPlayed], [puzzle]);
 
   // Plies APPLIED, so 0 is the position before the opponent's setup move and `line.length` is
@@ -61,6 +66,28 @@ export function AcademyPuzzleReview({ puzzle, size, exitLabel, onExit }: Academy
     const start = parsePlacement(puzzle.fen);
     return line.slice(0, ply).reduce(applyUci, start);
   }, [puzzle.fen, line, ply]);
+
+  /**
+   * The checked king, so a reviewed line that ends in mate SHOWS the mate.
+   *
+   * This was missing when review was built, which meant the most instructive frame of a mating
+   * puzzle — the final position — looked like any other. It needs the piece definitions, hence the
+   * catalog: `isInCheck` works from movement rules, not from a server flag.
+   *
+   * Until the catalog loads, `defs` is empty and no check is found. That degrades to "no highlight"
+   * rather than to a wrong one, and resolves itself a moment later.
+   */
+  const standardDef = definitions.find((d) => d.id === "standard");
+  const defs = useMemo(() => {
+    const map = new Map<PieceType, PieceDefinition>();
+    if (standardDef) {
+      for (const d of standardDef.pieces) {
+        map.set(d.name.toLowerCase() as PieceType, d);
+      }
+    }
+    return map;
+  }, [standardDef]);
+  const checkSquare = useMemo(() => checkedKingSquare(pieces, puzzle.solverColor, defs), [pieces, puzzle.solverColor, defs]);
 
   const lastMove = ply > 0 ? lastMoveOf(line[ply - 1]) : null;
   const atStart = ply <= 1;
@@ -77,6 +104,7 @@ export function AcademyPuzzleReview({ puzzle, size, exitLabel, onExit }: Academy
           orientation={puzzle.solverColor}
           maxSquareSize={SQUARE_SIZE}
           lastMove={lastMove}
+          checkSquare={checkSquare}
           // No onSquareClick and no canDragFrom: this position is history, and a board that
           // accepted a move here would imply the puzzle could still be answered.
         />

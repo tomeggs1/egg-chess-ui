@@ -5,7 +5,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useRecentGames } from "../hooks/useGameHistory";
 import { useDailyStreak } from "../hooks/useDailyPuzzle";
 import { useXp } from "../hooks/useXp";
-import { XpDebugControls } from "../components/XpDebugControls";
 import type { GameSummary } from "../api/games";
 import { GameHistoryRow } from "../components/GameHistoryRow";
 import { PlayerAvatar } from "../components/PlayerAvatar";
@@ -256,8 +255,6 @@ export default function DashboardPage() {
         {player.country && <StatCard label="Country" value={player.country} />}
         <StatCard label="Member since" value={new Date(player.createdAt).toLocaleDateString()} />
       </Stack>
-
-      <XpDebugControls />
 
       <DailyPuzzleSlot streak={streak} loading={streakLoading} onSolve={() => navigate("/puzzles/daily")} />
 

@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- The gem ledger tab, using real ledger rows. -->
+<html lang="en"><head><meta charset="utf-8" /><title>Gem ledger</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<style>
+  :root {
+    --surface-800: #211c17;
+    --surface-700: #2c251e;
+    --text-primary: #f2e9d8;
+    --text-muted: #9a8b74;
+    --disabled-text: #b18943;
+    /* BUTTON_FRAME, source px. These MUST carry units: the real GameButton
+       computes px strings in JS, and a unitless calc() here is invalid and
+       silently kills the whole background shorthand. */
+    --cap: 31px; --mid: 248px; --fade: 48px; --pad-x: 30px; --icon: 30px; --font: 30px;
+    --min-w: 120px;
+  }
+  body {
+    margin: 0; padding: 40px;
+    background: var(--surface-800);
+    color: var(--text-primary);
+    font-family: 'EB Garamond', Georgia, serif;
+  }
+  h1 { font-family: 'Cinzel', serif; font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--text-muted); font-size: 13px; margin: 0 0 28px; max-width: 760px; line-height: 1.5; }
+  .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-bottom: 10px; }
+  .caption { color: var(--text-muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; width: 210px; }
+  section { margin-bottom: 34px; }
+  .sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 12px; }
+  .panel { background: var(--surface-700); padding: 20px 22px; border-radius: 2px; display: inline-block; }
+  .hintnote { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; margin-top: 6px; }
+
+  /* ---- GameButton, transcribed ---- */
+  .gb {
+    position: relative; isolation: isolate;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 0.55em;
+    border: none; border-radius: 0; background: none; box-shadow: none;
+    font-family: 'Cinzel', serif; font-weight: 400;
+    letter-spacing: 0.09em; line-height: 1; white-space: nowrap;
+    color: var(--text-primary);
+    text-shadow: 0 1px rgba(255,255,255,.25), 0 -1px rgba(0,0,0,.35);
+    cursor: pointer;
+    /* per-size, set below */
+    height: var(--h);
+    min-width: calc(var(--min-w) * var(--s));
+    padding: 0 calc(var(--pad-x) * var(--s));
+    font-size: calc(var(--font) * var(--s));
+  }
+  .gb.small  { --h: 34px; --s: calc(34 / 79); }
+  .gb.medium { --h: 42px; --s: calc(42 / 79); }
+  .gb.large  { --h: 52px; --s: calc(52 / 79); }
+
+  .gb .art { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: filter .15s ease; }
+  .gb .art {
+    --c: calc(var(--cap) * var(--s));
+    --n: calc(var(--mid) * var(--s));
+    --f: calc(var(--fade) * var(--s));
+    background:
+      var(--gb-l) left center / var(--c) 100% no-repeat,
+      var(--gb-r) right center / var(--c) 100% no-repeat,
+      var(--gb-ml) calc(var(--c) - 1px) center / calc(100% - 2 * var(--c) + 2px) 100% no-repeat;
+  }
+  .gb .art::before, .gb .art::after {
+    content: ""; position: absolute; top: 0; bottom: 0;
+    left: calc(var(--c) - 1px); right: calc(var(--c) - 1px);
+    background-repeat: no-repeat; background-size: var(--n) 100%;
+  }
+  .gb .art::before {
+    --gb-y: min(100%, var(--n));
+    background-image: var(--gb-ml); background-position: left center;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+            mask-image: linear-gradient(to right, #000 calc(var(--gb-y) - var(--f)), transparent var(--gb-y));
+  }
+  .gb .art::after {
+    --gb-x: max(50%, calc(100% - var(--n)));
+    background-image: var(--gb-mr); background-position: right center;
+    -webkit-mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+            mask-image: linear-gradient(to right, transparent var(--gb-x), #000 calc(var(--gb-x) + var(--f)));
+  }
+  .gb img { height: calc(var(--icon) * var(--s)); width: auto; display: block; }
+  .gb .smalls { font-size: 0.8em; }        /* capsRatio */
+
+  .secondary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-default-mid-right.webp);
+  }
+  .primary .art {
+    --gb-l:  url(../src/assets/images/buttons/button-primary-default-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-primary-default-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-primary-default-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-primary-default-mid-right.webp);
+  }
+  .primary { color: #000; font-weight: 600; }
+  .disabled .art {
+    --gb-l:  url(../src/assets/images/buttons/button-secondary-disabled-left.webp);
+    --gb-r:  url(../src/assets/images/buttons/button-secondary-disabled-right.webp);
+    --gb-ml: url(../src/assets/images/buttons/button-secondary-disabled-mid-left.webp);
+    --gb-mr: url(../src/assets/images/buttons/button-secondary-disabled-mid-right.webp);
+  }
+  .disabled { color: var(--disabled-text); text-shadow: 0 1px 2px rgba(0,0,0,.7), 0 0 3px rgba(0,0,0,.5); }
+  .disabled img { opacity: .55; filter: saturate(.5); }
+
+  /* GemCost. The rise is an optical correction: align-items centres boxes, and a
+     caps label's ink sits above its box centre because line-height:1 reserves
+     descender space the capitals never use. Measured at 0.047em across all three
+     sizes; see prototypes/_gem-align-pixels.html. */
+  .cost { display: inline-flex; align-items: center; gap: 0.28em; line-height: 1; }
+  .cost img { transform: translateY(-0.05em); }
+
+  body { padding: 26px 30px; }
+  .dlg { width: 444px; background:#16130f; border:1px solid #4e4133; border-radius:4px; overflow:hidden; }
+  .dtitle { color:#f2e9d8; font-size:1.1rem; font-weight:800; letter-spacing:.05em; padding:16px 20px 0; font-family:'EB Garamond',serif; }
+  .standing { display:flex; align-items:center; gap:10px; padding:8px 20px 0; }
+  .badge { width:34px; height:34px; border-radius:50%; background:#2c251e; border:2px solid #c9a227; color:#e0bf6a;
+           display:grid; place-items:center; font-family:'Roboto',sans-serif; font-weight:700; font-size:.85rem; flex:0 0 auto; }
+  .who { min-width:0; }
+  .ttl { color:#c9a227; font-weight:700; line-height:1.2; }
+  .lvl { color:#c3b39a; font-size:.8rem; }
+  .gembal { margin-left:auto; display:flex; align-items:center; gap:.3em; color:#f2e9d8;
+            font-family:'Roboto',sans-serif; font-weight:500; font-size:.95rem; flex:0 0 auto; }
+  .gembal img { height:18px; width:auto; display:block; transform:translateY(-0.05em); }
+  .tabs { display:flex; gap:18px; padding:12px 20px 0; border-bottom:1px solid #4e4133; }
+  .tab { color:#c3b39a; font-weight:600; font-size:.9rem; padding-bottom:10px; font-family:'EB Garamond',serif; }
+  .tab.sel { color:#c9a227; box-shadow: inset 0 -2px 0 #c9a227; }
+  .content { padding:6px 20px 18px; max-height:430px; overflow:hidden; }
+  .daylabel { color:#9a8b74; font-size:.68rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; margin:12px 0 2px; }
+  .grow { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid #0e0c0a; }
+  .grow:first-of-type { border-top:none; }
+  .ic { width:22px; height:22px; display:block; flex:0 0 auto; }
+  .mid { flex:1; min-width:0; }
+  .reason { color:#f2e9d8; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:'EB Garamond',serif; }
+  .when { color:#9a8b74; font-size:.7rem; font-family:'EB Garamond',serif; }
+  .amt { flex:0 0 auto; text-align:right; font-family:'Roboto',sans-serif; }
+  .amt .earn { color:#c9a227; font-weight:700; line-height:1.2; }
+  .amt .spend { color:#7e93a8; font-weight:700; line-height:1.2; }
+  .amt .bal { color:#9a8b74; font-size:.68rem; }
+  .more { display:flex; justify-content:center; margin-top:12px; }
+</style></head><body>
+<h1>Gem ledger &mdash; the Gems tab in ProgressDialog</h1>
+<p class="note">
+  Real rows from <code>noahfenn2</code>&rsquo;s ledger. Reads as a statement, not a rewards feed:
+  gems go down as well as up, so the sign leads and the running balance sits under it. Spends are
+  cool gem-blue, earns gilt &mdash; never red for a spend, which the player chose.
+</p>
+
+<div class="dlg">
+  <div class="dtitle">PROGRESS</div>
+  <div class="standing">
+    <div class="badge">16</div>
+    <div class="who"><div class="ttl">Cavalier</div><div class="lvl">Level 16 &middot; 6,240 XP</div></div>
+    <div class="gembal"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />57</div>
+  </div>
+  <div class="tabs">
+    <div class="tab">History</div><div class="tab sel">Gems</div><div class="tab">Titles</div>
+  </div>
+  <div class="content">
+      <div class="daylabel">Today</div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Streak repair — 2026-08-11</div><div class="when">2h ago</div></div>
+        <div class="amt"><div class="spend">-30</div><div class="bal">57</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Rook Endgame — mastery level 4</div><div class="when">4h ago</div></div>
+        <div class="amt"><div class="earn">+1</div><div class="bal">87</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Academy hint — piece revealed</div><div class="when">4h ago</div></div>
+        <div class="amt"><div class="spend">-1</div><div class="bal">86</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Rook Endgame — mastery level 3</div><div class="when">4h ago</div></div>
+        <div class="amt"><div class="earn">+1</div><div class="bal">87</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Academy hint — piece revealed</div><div class="when">4h ago</div></div>
+        <div class="amt"><div class="spend">-1</div><div class="bal">86</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Academy hint — piece revealed</div><div class="when">5h ago</div></div>
+        <div class="amt"><div class="spend">-1</div><div class="bal">87</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Academy hint — move revealed</div><div class="when">5h ago</div></div>
+        <div class="amt"><div class="spend">-1</div><div class="bal">88</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Daily puzzle — clean solve</div><div class="when">5h ago</div></div>
+        <div class="amt"><div class="earn">+2</div><div class="bal">94</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/rankings-small.webp" alt="" />
+        <div class="mid"><div class="reason">Reached level 16</div><div class="when">5h ago</div></div>
+        <div class="amt"><div class="earn">+2</div><div class="bal">92</div></div>
+      </div>
+      <div class="daylabel">Yesterday</div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Daily puzzle — clean solve</div><div class="when">1d ago</div></div>
+        <div class="amt"><div class="earn">+2</div><div class="bal">93</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Daily puzzle solved</div><div class="when">1d ago</div></div>
+        <div class="amt"><div class="earn">+1</div><div class="bal">91</div></div>
+      </div>
+      <div class="grow">
+        <img class="ic" src="../src/assets/images/small-icons/puzzle-small.webp" alt="" />
+        <div class="mid"><div class="reason">Daily puzzle solved</div><div class="when">1d ago</div></div>
+        <div class="amt"><div class="earn">+1</div><div class="bal">90</div></div>
+      </div>
+    <div class="more"><button class="gb small secondary"><i class="art"></i><span>L<span class="smalls">oad</span> m<span class="smalls">ore</span></span></button></div>
+  </div>
+</div>
+</body></html>

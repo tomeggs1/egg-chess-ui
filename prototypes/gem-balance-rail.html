@@ -1,0 +1,173 @@
+<!doctype html>
+<!--
+  The Gems balance in the nav rail footer, at both rail widths.
+
+  Real gem art, real token values transcribed from theme/tokens.ts (SURFACE_900,
+  PLAQUE.rim, CARVED, NAV.background, RADIUS.md, FONT.numeric, ACCENT_INTERACTIVE_SOFT).
+
+  What this settled: the niche fits the 56px collapsed rail even at four digits, and
+  a DARK recess beats the filled gem-blue plate that was tried first -- see the A/B
+  column, where the plate reads as a bright raised button next to the player card.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gem balance — nav rail</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<style>
+  :root {
+    --surface-900:#16130f; --surface-700:#2c251e; --surface-600:#372f26;
+    --text-primary:#f2e9d8; --text-secondary:#c8b9a0; --text-muted:#9a8b74;
+    --plaque-fill:#12336e; --plaque-lift:#1d4a92; --plaque-rim:141 206 240;
+    /* ACCENT_PRIMARY / ACCENT_BRIGHT — the ledger rule's gilt. */
+    --gold:#c9a227; --gold-bright:#e0bf6a;
+    --carved: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55);
+  }
+  body { margin:0; background:#221f1a; font-family:'EB Garamond',Georgia,serif; color:var(--text-primary); padding:30px; }
+  h1 { font-family:'Cinzel',serif; font-size:19px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--text-muted); font-size:13px; margin:0 0 26px; max-width:720px; line-height:1.5; }
+  .row { display:flex; gap:40px; align-items:flex-start; }
+  .cap { color:var(--text-muted); font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 8px; }
+
+  /* --- the rail --- */
+  .rail { background:var(--surface-700); padding:8px 0; display:flex; flex-direction:column; justify-content:flex-end; min-height:250px; }
+  .rail.expanded { width:220px; }
+  .rail.collapsed { width:56px; }
+  .footer { display:flex; flex-direction:column; gap:10px; }
+  .pad-exp { padding:0 10px; } .pad-col { padding:0 6px; }
+
+  /* --- GemBalance --- */
+  .gems {
+    position:relative; display:flex; align-items:center; justify-content:center;
+    border:none; border-radius:3px; width:100%; color:var(--text-primary);
+    font-family:'Roboto',system-ui,sans-serif; font-weight:500; font-variant-numeric:tabular-nums;
+    line-height:1;
+    /* CHOSEN: no container. A fading gilt "ledger rule" above, nothing else. */
+    background:none; box-shadow:none;
+    box-sizing:border-box;
+  }
+  .gems.exp { flex-direction:row; gap:.34em; padding:9px 10px 0; font-size:1rem; }
+  .gems.col { flex-direction:column; gap:2px; padding:0 4px; font-size:1rem; }
+  .gems.exp img { height:20px; width:auto; display:block; }
+  .gems.col img { height:20px; width:auto; display:block; }
+  /* REJECTED: the filled gem-blue plate (the active nav row's stone). At this size it
+     reads as a bright raised button and competes with the player card. Kept for the record. */
+  .gems.plate {
+    background:linear-gradient(var(--plaque-lift), var(--plaque-fill));
+    box-shadow: var(--carved), inset 0 0 0 1px rgba(var(--plaque-rim) / .2);
+  }
+  .gems.exp::before { content:""; position:absolute; top:0; left:0; right:0; height:1px;
+    background:linear-gradient(90deg, transparent 0%, var(--gold) 28%, var(--gold-bright) 50%, var(--gold) 72%, transparent 100%); }
+  .gems.niche { background:#16130f; box-shadow: var(--carved), inset 0 0 0 1px rgba(var(--plaque-rim) / .13); }
+  /* change flash */
+  .gems.exp.flash::before {
+    background:linear-gradient(90deg, transparent 0%, var(--gold-bright) 24%, var(--gold-bright) 76%, transparent 100%);
+    box-shadow:0 0 6px rgba(224,191,106,.5);
+  }
+  .float { position:absolute; top:-11px; right:14px; font-size:.72rem; font-weight:700;
+           text-shadow:0 1px 2px rgba(0,0,0,.8); }
+  .float.earn { color:#ffdf8a; } .float.spend { color:#9fc3ef; }
+
+  /* --- mock player card / avatar, for context only --- */
+  .card { background:#211c17; border:1px solid #3a3128; border-radius:5px; padding:10px 8px 8px;
+          box-shadow:var(--carved); text-align:center; position:relative; margin-top:14px; }
+  .card .av { width:44px; height:44px; border-radius:50%; background:#4a3c2c;
+              border:2px solid #8c6f18; margin:-22px auto 6px; }
+  .card .name { font-family:'Cinzel',serif; font-size:13px; }
+  .card .title { font-family:'Cinzel',serif; font-size:11px; color:#c9a227; letter-spacing:.06em; }
+  .card .bar { height:5px; background:#16130f; border-radius:1px; margin-top:7px; box-shadow:var(--carved); }
+  .card .bar i { display:block; height:100%; width:62%; background:linear-gradient(#d9b34a,#8c6f18); border-radius:1px; }
+  .avonly { width:32px; height:32px; border-radius:50%; background:#4a3c2c; border:2px solid #8c6f18; margin:0 auto; }
+  .iconrow { display:flex; justify-content:center; gap:5px; margin-top:4px; color:var(--text-muted); font-size:10px; }
+</style>
+</head>
+<body>
+
+<h1>Gems balance — nav rail footer</h1>
+<p class="note">
+  CHOSEN STYLE: no container — a fading gilt ledger rule above a 20px gem and a 1rem figure.
+  The rule is brightest at its centre and transparent at both ends (the Rankings tab-indicator
+  gradient), so it can't read as cut off; it is dropped entirely on the 56px rail. Numerals are
+  Roboto with tabular figures, so the count roll can't jitter the row width.
+</p>
+
+<div class="row">
+  <div>
+    <p class="cap">Expanded (220px)</p>
+    <div class="rail expanded">
+      <div class="footer">
+        <div class="pad-exp">
+          <div class="gems exp"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />128</div>
+        </div>
+        <div class="pad-exp"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+        <div class="iconrow"><span>friends</span><span>msg</span><span>bell</span><span>set</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">Collapsed (56px)</p>
+    <div class="rail collapsed">
+      <div class="footer">
+        <div class="pad-col">
+          <div class="gems col"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />128</div>
+        </div>
+        <div class="pad-col"><div class="avonly"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">Collapsed, 4 digits</p>
+    <div class="rail collapsed">
+      <div class="footer">
+        <div class="pad-col">
+          <div class="gems col"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />1270</div>
+        </div>
+        <div class="pad-col"><div class="avonly"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">A / B: plate vs niche</p>
+    <div class="rail expanded" style="min-height:0;padding:14px 0">
+      <div class="footer">
+        <div class="pad-exp">
+          <div class="gems exp plate"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />128</div>
+        </div>
+        <div class="pad-exp">
+          <div class="gems exp niche"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />128</div>
+        </div>
+        <div class="pad-exp">
+          <div class="gems exp niche flash"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />130<span class="float earn">+2</span></div>
+        </div>
+        <div class="pad-exp"><div class="card" style="margin-top:18px"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div>
+    </div>
+    <p class="cap" style="margin-top:8px">rejected plate / chosen niche / niche+flash</p>
+  </div>
+
+  <div>
+    <p class="cap">Change states</p>
+    <div class="rail expanded" style="min-height:0;padding:14px 0">
+      <div class="footer">
+        <div class="pad-exp">
+          <div class="gems exp flash"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />130<span class="float earn">+2</span></div>
+        </div>
+        <div class="pad-exp">
+          <div class="gems exp flash"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />127<span class="float spend">-1</span></div>
+        </div>
+        <div class="pad-exp">
+          <div class="gems exp"><img src="../src/assets/images/small-icons/gem-small.webp" alt="" />—</div>
+        </div>
+      </div>
+    </div>
+    <p class="cap" style="margin-top:8px">earn / spend / loading</p>
+  </div>
+</div>
+
+</body>
+</html>

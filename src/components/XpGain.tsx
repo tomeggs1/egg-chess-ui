@@ -4,7 +4,9 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { useAuth } from "../auth/AuthContext";
 import { FramedAvatar } from "./FramedAvatar";
 import { GameButton } from "./GameButton";
+import { GemGain } from "./GemGain";
 import { levelForXp, titleForLevel, xpProgress } from "../xp/levels";
+import type { GemAward } from "../api/gems";
 import type { XpAward } from "../api/xp";
 import {
   ACCENT_BRIGHT,
@@ -24,6 +26,15 @@ const FILL_MS = 1400;
 interface XpGainProps {
   /** The award to celebrate. A NEW award object re-runs the animation. */
   award: XpAward;
+  /**
+   * Gems the same event paid, when it paid any.
+   *
+   * Folded into this panel rather than given its own: a solve grants both at once,
+   * and two competing celebrations for one action would read as two events. The
+   * header changes to "Rewards earned" when this is present, since the panel is then
+   * no longer only about XP.
+   */
+  gems?: GemAward | null;
   /** Show a dismiss (×) button; called when the user removes the block. */
   onDismiss?: () => void;
 }
@@ -35,7 +46,7 @@ interface XpGainProps {
  * (same Title) or a full overlay (new Title). Built for dark surfaces. Rendered
  * only on a fresh gain — mounting drives the animation.
  */
-export function XpGain({ award, onDismiss }: XpGainProps) {
+export function XpGain({ award, gems, onDismiss }: XpGainProps) {
   const { player } = useAuth();
   const before = Math.max(0, award.totalXp - award.amount);
 
@@ -114,7 +125,7 @@ export function XpGain({ award, onDismiss }: XpGainProps) {
             textTransform: "uppercase",
           }}
         >
-          Experience earned
+          {gems ? "Rewards earned" : "Experience earned"}
         </Typography>
         {onDismiss && (
           <IconButton
@@ -134,8 +145,13 @@ export function XpGain({ award, onDismiss }: XpGainProps) {
         </Box>
 
         <Box sx={{ flex: 1, minWidth: 0, position: "relative" }}>
-          {/* +X XP rises and fades, once, on mount. */}
+          {/* +X XP rises and fades, once, on mount.
+              `key` remounts it when a new award arrives, which is what replays the animation.
+              The effect below re-runs on a new award, but a CSS animation that has already
+              finished does not restart just because a prop changed — without this, a second
+              award in the same mounted panel would fill the bar with no floater. */}
           <Box
+            key={award.totalXp}
             sx={{
               position: "absolute",
               right: 0,
@@ -151,25 +167,37 @@ export function XpGain({ award, onDismiss }: XpGainProps) {
                 "60%": { opacity: 1, transform: "translateY(-16px)" },
                 "100%": { opacity: 0, transform: "translateY(-38px)" },
               },
-              animation: "xpRise 2.2s ease-out",
+              // `forwards` is REQUIRED, not polish. Without a fill mode the element reverts to
+              // its own styles when the animation ends — and those set no opacity, so it snapped
+              // back to fully visible at top:-8px and sat there on top of the Level Up chip.
+              animation: "xpRise 2.2s ease-out forwards",
             }}
           >
             +{award.amount} XP
           </Box>
 
-          <Stack direction="row" sx={{ alignItems: "center", gap: 1, mb: 0.75 }}>
-            <Typography noWrap sx={{ color: ACCENT_PRIMARY, fontWeight: 700, fontSize: "0.95rem" }}>
-              {prog.title}
-            </Typography>
-            <Typography sx={{ color: TEXT_MUTED, fontSize: "0.8rem" }}>Level {prog.level}</Typography>
+          {/* Title and level share a line; the chip gets its own. It used to sit in this row
+              behind an `ml: auto`, which works at the width of a game page but not in the daily
+              puzzle's 300px side panel — a long Title, "Level 12" and the chip together left the
+              chip a few characters wide, so it wrapped mid-word. Its own row means `nowrap` can
+              hold without overflowing, whatever the Title's length. */}
+          <Stack sx={{ alignItems: "flex-start", gap: 0.5, mb: 0.75, minWidth: 0 }}>
+            <Stack direction="row" sx={{ alignItems: "center", gap: 1, minWidth: 0, maxWidth: "100%" }}>
+              <Typography noWrap sx={{ color: ACCENT_PRIMARY, fontWeight: 700, fontSize: "0.95rem", minWidth: 0 }}>
+                {prog.title}
+              </Typography>
+              <Typography noWrap sx={{ color: TEXT_MUTED, fontSize: "0.8rem", flexShrink: 0 }}>
+                Level {prog.level}
+              </Typography>
+            </Stack>
             {inlineUp && (
               <Box
                 sx={{
-                  ml: "auto",
                   fontSize: "0.65rem",
                   fontWeight: 800,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",
+                  whiteSpace: "nowrap",
                   color: "#1a1206",
                   background: `linear-gradient(180deg, ${ACCENT_BRIGHT}, ${ACCENT_PRIMARY})`,
                   padding: "2px 8px",
@@ -213,9 +241,18 @@ export function XpGain({ award, onDismiss }: XpGainProps) {
               }}
             />
           </Box>
-          <Typography sx={{ mt: 0.5, textAlign: "right", fontSize: "0.72rem", color: TEXT_MUTED, fontVariantNumeric: "tabular-nums" }}>
-            {Math.round(prog.xpIntoLevel)} / {prog.xpForNextLevel} XP
-          </Typography>
+          {/* Gems share the bar's caption line rather than taking a row of their own —
+              this panel renders in the daily puzzle's ~300px side column, where every
+              extra row pushes the board content down. */}
+          <Stack
+            direction="row"
+            sx={{ mt: 0.5, alignItems: "center", justifyContent: gems ? "space-between" : "flex-end", gap: 1 }}
+          >
+            {gems && <GemGain amount={gems.amount} size={16} />}
+            <Typography sx={{ fontSize: "0.72rem", color: TEXT_MUTED, fontVariantNumeric: "tabular-nums" }}>
+              {Math.round(prog.xpIntoLevel)} / {prog.xpForNextLevel} XP
+            </Typography>
+          </Stack>
         </Box>
       </Stack>
 

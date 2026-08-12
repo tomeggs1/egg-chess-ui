@@ -1,0 +1,238 @@
+<!doctype html>
+<!--
+  Style alternatives for the Gems balance in the nav rail footer.
+
+  Placement is settled (rail footer, above the player card) — this varies ONLY the
+  look. Every variant uses real token values and the real gem + plaque-cap art, and
+  each is shown in the 220px rail with the player card below it for context, plus in
+  the 56px collapsed rail where several of them stop working.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Gem balance — style alternatives</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<style>
+  :root {
+    --surface-900:#16130f; --surface-800:#211c17; --surface-700:#2c251e; --surface-600:#372f26;
+    --surface-black:#0e0c0a; --surface-border:#4e4133;
+    --text-primary:#f2e9d8; --text-secondary:#c3b39a; --text-muted:#9a8b74;
+    --gold:#c9a227; --gold-bright:#e0bf6a; --gold-deep:#8c6f18;
+    --plaque-fill:#12336e; --plaque-lift:#1d4a92; --plaque-rim:141 206 240;
+    --carved: inset 0 1px 0 rgba(255,235,190,.07), inset 0 -2px 4px rgba(0,0,0,.55);
+  }
+  body { margin:0; background:#221f1a; font-family:'EB Garamond',Georgia,serif; color:var(--text-primary); padding:28px 30px 40px; }
+  h1 { font-family:'Cinzel',serif; font-size:19px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--text-muted); font-size:13px; margin:0 0 22px; max-width:860px; line-height:1.5; }
+  .grid { display:flex; flex-wrap:wrap; gap:26px; }
+  .variant { width:300px; }
+  .vh { font-family:'Cinzel',serif; font-size:13px; color:var(--gold-bright); margin:0 0 2px; }
+  .vd { color:var(--text-muted); font-size:11.5px; line-height:1.45; margin:0 0 8px; min-height:32px; }
+  .pair { display:flex; gap:10px; align-items:flex-start; }
+  .rail { background:var(--surface-700); padding:10px 0 8px; display:flex; flex-direction:column; justify-content:flex-end; }
+  .rail.exp { width:220px; } .rail.col { width:56px; }
+  .footer { display:flex; flex-direction:column; gap:10px; }
+  .pe { padding:0 10px; } .pc { padding:0 6px; }
+
+  /* shared row shell */
+  .g { position:relative; display:flex; align-items:center; box-sizing:border-box; width:100%;
+       border:none; line-height:1; color:var(--text-primary); }
+  .g.exp { flex-direction:row; justify-content:center; gap:.34em; padding:6px 10px; font-size:.86rem; }
+  .g.col { flex-direction:column; justify-content:center; gap:1px; padding:5px 4px; font-size:.72rem; }
+  .g.exp img { height:17px; width:auto; display:block; }
+  .g.col img { height:15px; width:auto; display:block; }
+  .num { font-family:'Roboto',system-ui,sans-serif; font-weight:500; font-variant-numeric:tabular-nums; }
+  .numc { font-family:'Cinzel',serif; font-weight:600; letter-spacing:.04em; }
+
+  /* A — current: dark carved niche */
+  .vA { background:var(--surface-900); border-radius:3px;
+        box-shadow: var(--carved), inset 0 0 0 1px rgba(var(--plaque-rim) / .13); }
+  /* B — faithful nav plaque (4-stop + rims + shadow + gilt cap) */
+  .vB { border-radius:3px; overflow:hidden;
+        background:linear-gradient(180deg, var(--plaque-lift) 0%, var(--plaque-fill) 22%, var(--plaque-fill) 78%, var(--plaque-lift) 100%);
+        box-shadow: inset 0 1px 0 rgb(var(--plaque-rim) / .2), inset 0 -1px 0 rgb(var(--plaque-rim) / .16), 0 1px 3px rgba(0,0,0,.55); }
+  .vB.exp { padding-right:26px; justify-content:flex-start; }
+  .vB.exp::after { content:""; position:absolute; top:0; bottom:-1px; right:0; width:19px;
+        border-style:solid; border-width:4px 0; border-image:url(../src/assets/images/menu-plaque-cap.webp) 6 0 6 0 fill; }
+  /* C — gilt/brass plate, dark text */
+  .vC { border-radius:3px; color:#241d0c;
+        background:
+          linear-gradient(180deg, rgba(224,191,106,.45) 0%, rgba(224,191,106,0) 55%),
+          linear-gradient(180deg, var(--gold-bright) 0%, var(--gold) 45%, var(--gold-deep) 100%);
+        box-shadow: inset 0 0 0 1px rgba(224,191,106,.55), 0 1px 3px rgba(0,0,0,.5); }
+  /* D — bare, no container, gold Cinzel numerals */
+  .vD { background:none; box-shadow:none; color:var(--gold-bright); }
+  /* E — hairline rule above, ledger style */
+  .vE { background:none; box-shadow:none; border-top:1px solid rgba(201,162,39,.38); border-radius:0; padding-top:8px; }
+  .vE .num { color:var(--gold-bright); }
+  /* F — dark niche with a GOLD hairline instead of blue */
+  .vF { background:var(--surface-black); border-radius:3px;
+        box-shadow: var(--carved), inset 0 0 0 1px rgba(201,162,39,.30); }
+  /* G — gem socket: round recess for the gem, number outside */
+  .vG { background:none; box-shadow:none; gap:.5em !important; justify-content:flex-start !important; padding-left:2px !important; }
+  .vG .socket { display:grid; place-items:center; width:26px; height:26px; border-radius:50%;
+        background:var(--surface-black); box-shadow: var(--carved), inset 0 0 0 1px rgba(var(--plaque-rim) / .22); flex:0 0 auto; }
+  .vG.col .socket { width:24px; height:24px; }
+  .vG .num { color:var(--text-primary); font-size:.9rem; }
+  /* H — inside the player card (no separate element) */
+  .vH-card .gemrow { display:flex; align-items:center; justify-content:center; gap:.34em;
+        margin-top:7px; padding-top:7px; border-top:1px solid rgba(201,162,39,.22); font-size:.8rem; }
+  .vH-card .gemrow img { height:15px; width:auto; display:block; }
+
+  /* mock player card */
+  .card { background:var(--surface-800); border:1px solid #3a3128; border-radius:5px; padding:10px 8px 8px;
+          box-shadow:var(--carved); text-align:center; position:relative; margin-top:16px; }
+  .card .av { width:42px; height:42px; border-radius:50%; background:#4a3c2c; border:2px solid var(--gold-deep); margin:-21px auto 6px; }
+  .card .name { font-family:'Cinzel',serif; font-size:12.5px; }
+  .card .title { font-family:'Cinzel',serif; font-size:10.5px; color:var(--gold); letter-spacing:.06em; }
+  .card .bar { height:5px; background:var(--surface-900); border-radius:1px; margin-top:7px; box-shadow:var(--carved); }
+  .card .bar i { display:block; height:100%; width:62%; background:linear-gradient(var(--gold-bright),var(--gold-deep)); border-radius:1px; }
+  .avonly { width:32px; height:32px; border-radius:50%; background:#4a3c2c; border:2px solid var(--gold-deep); margin:0 auto; }
+</style>
+</head>
+<body>
+
+<h1>Gems balance — style alternatives</h1>
+<p class="note">
+  Placement is fixed (rail footer, above the player card); only the look varies. Each variant is
+  shown in the 220px rail with the card for context, and in the 56px collapsed rail. Real gem art,
+  real <code>menu-plaque-cap.webp</code>, real token values.
+</p>
+
+<div class="grid">
+
+  <!-- A -->
+  <div class="variant">
+    <p class="vh">A · Dark carved niche <span style="color:var(--text-muted)">(current)</span></p>
+    <p class="vd">SURFACE_900 recess, faint gem-blue rim. Quiet; the gem is the only colour.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vA"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vA"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="variant">
+    <p class="vh">B · The real nav plaque</p>
+    <p class="vd">The active nav row's exact treatment: 4-stop plate, top+bottom rims, drop shadow, gilt end cap. Reads as first-class nav furniture.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vB"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vB"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="variant">
+    <p class="vh">C · Gilt plate</p>
+    <p class="vd">Brass plate with dark text, on GiltBar's gold ladder. Ties to the gold language; the blue gem pops hardest here.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vC"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vC"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- D -->
+  <div class="variant">
+    <p class="vh">D · No container</p>
+    <p class="vd">Gem plus gold Cinzel numerals on the bare rail. Lightest possible; risks reading as unanchored.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vD"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="numc">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vD"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="numc">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- E -->
+  <div class="variant">
+    <p class="vh">E · Ledger rule</p>
+    <p class="vd">A gilt hairline above, nothing else — the divider language used across panels. Groups it with the card below.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vE"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vE"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- F -->
+  <div class="variant">
+    <p class="vh">F · Niche, gold hairline</p>
+    <p class="vd">Variant A but the rim is gilt instead of blue — matches the panel hairlines rather than the plaque stone.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vF"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vF"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- G -->
+  <div class="variant">
+    <p class="vh">G · Gem socket</p>
+    <p class="vd">The gem sits in a round recess, the number beside it. Object-like rather than a bar; scales to a row of counters later.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="g exp vG"><span class="socket"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""></span><span class="num">128</span></div></div>
+        <div class="pe"><div class="card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div></div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc"><div class="g col vG" style="justify-content:center!important;padding-left:0!important;gap:2px!important"><span class="socket"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""></span><span class="num">128</span></div></div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- H -->
+  <div class="variant">
+    <p class="vh">H · Inside the player card</p>
+    <p class="vd">No separate element at all — a row under the XP bar. Groups both counters; but vanishes on the collapsed rail, where the card is only an avatar.</p>
+    <div class="pair">
+      <div class="rail exp"><div class="footer">
+        <div class="pe"><div class="card vH-card"><div class="av"></div><div class="name">Magnus</div><div class="title">Duke</div><div class="bar"><i></i></div>
+          <div class="gemrow"><img src="../src/assets/images/small-icons/gem-small.webp" alt=""><span class="num">128</span></div>
+        </div></div>
+      </div></div>
+      <div class="rail col"><div class="footer">
+        <div class="pc" style="color:var(--text-muted);font-size:10px;text-align:center">(no<br>balance)</div>
+        <div class="pc"><div class="avonly"></div></div>
+      </div></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -12,6 +12,21 @@ html {
   background-color: #16130f;
 }
 
+/*
+ * The board frame's gold inlay sweeps by animating this angle (see Board.tsx).
+ *
+ * It has to be REGISTERED to animate: an unregistered custom property is an
+ * untyped token, so keyframes step between values instead of interpolating and
+ * the sweep reads as a flicker rather than a rotation. Registration is only
+ * possible at the top level, which is why it lives here and not in the
+ * component — @property inside an emotion-scoped block is not applied.
+ */
+@property --board-spin {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 :root {
   /* Mirrors FONT.body in theme/tokens.ts. Kept literal rather than emitted so
      text doesn't flash in a fallback face before React mounts. */

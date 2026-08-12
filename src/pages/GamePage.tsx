@@ -4,7 +4,7 @@ import { useParams } from "react-router-dom";
 import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { Board } from "../board/Board";
 import { parsePlacement, reconcilePieceIds, type PlacedPiece } from "../board/fen";
-import { attackersOf, type MoveTarget } from "../board/moves";
+import { type MoveTarget } from "../board/moves";
 import { PromotionPicker } from "../components/PromotionPicker";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PlayerBadge } from "../components/PlayerBadge";
@@ -29,12 +29,12 @@ import {
 } from "../hooks/useGame";
 import { useGameChannel } from "../hooks/useGameChannel";
 import { xpKey } from "../hooks/useXp";
+import { useInvalidateGems } from "../hooks/useGems";
 import type { XpAward } from "../api/xp";
 import { useFriends } from "../hooks/useFriends";
 import { useSound } from "../audio/SoundContext";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
-import { OpponentType, type PieceDefinition } from "../data/types";
-import { useGameCatalog } from "../data/GameCatalogContext";
+import { OpponentType } from "../data/types";
 import type { PlayerSummary } from "../api/friends";
 import ResignEmblem from "../assets/images/resign-large.webp";
 import {
@@ -115,6 +115,7 @@ export default function GamePage() {
   const id = gameId ?? "";
   const { player } = useAuth();
   const queryClient = useQueryClient();
+  const invalidateGems = useInvalidateGems();
   const { data: state, isLoading, error } = useGame(id);
   useGameChannel(id);
   const submit = useSubmitMove(id);
@@ -124,7 +125,6 @@ export default function GamePage() {
   const acceptDraw = useAcceptDraw(id);
   const declineDraw = useDeclineDraw(id);
   const { play } = useSound();
-  const { definitions } = useGameCatalog();
 
   const [selected, setSelected] = useState<Square | null>(null);
   const [resignOpen, setResignOpen] = useState(false);
@@ -181,7 +181,16 @@ export default function GamePage() {
     if (liveWhiteXp || liveBlackXp) {
       setSettleXp({ white: liveWhiteXp, black: liveBlackXp });
       queryClient.invalidateQueries({ queryKey: xpKey });
+      // A settle can cross an XP level, and a level-up pays Gems. INVALIDATED rather
+      // than seeded, unlike the daily and the Academy: the game response carries no
+      // gem figure, deliberately — game over is kept quiet, so there is no "+N gems"
+      // moment here, only a balance that has to be correct when the player next looks
+      // at it. Fires on any settle; a settle that crossed no level refetches the same
+      // number, which is cheaper than threading gems through the game DTOs to find out.
+      invalidateGems();
     }
+    // invalidateGems is stable for the query client's lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveWhiteXp, liveBlackXp, queryClient]);
 
   // The opponent, resolved from the friends list (human games are friends-only,
@@ -281,36 +290,6 @@ export default function GamePage() {
     const king = board.find((p) => p.type === "king" && p.color === state.sideToMove);
     return king ? { file: king.file, rank: king.rank } : null;
   }, [state, board]);
-
-  // Piece movement definitions for this game's variant (from the catalog), used
-  // to work out which piece(s) are giving check. Null until the catalog loads.
-  const pieceDefs = useMemo(() => {
-    const def = definitions.find((d) => d.id === state?.gameDefinitionId);
-    if (!def) return null;
-    const map = new Map<PieceType, PieceDefinition>();
-    for (const d of def.pieces) map.set(d.name.toLowerCase() as PieceType, d);
-    return map;
-  }, [definitions, state?.gameDefinitionId]);
-
-  // Red beams from each checking piece to the king.
-  //
-  // DISABLED after user feedback — the beams read as alarming rather than
-  // informative. Flip this to true to restore them; Board still supports the
-  // prop and renders them unchanged, and the pulsing red glow under the king
-  // in check is a separate effect that remains on.
-  const SHOW_CHECK_BEAMS = false;
-
-  // attackersOf finds the real attacker(s), so discovered checks point from the
-  // right piece and double checks draw both beams.
-  const checkBeams = useMemo(() => {
-    if (!SHOW_CHECK_BEAMS) return [];
-    if (!state || !checkSquare || !pieceDefs) return [];
-    const by: PieceColor = state.sideToMove === "white" ? "black" : "white";
-    return attackersOf(board, checkSquare, by, pieceDefs).map((a) => ({
-      from: { file: a.file, rank: a.rank },
-      to: checkSquare,
-    }));
-  }, [state, checkSquare, board, pieceDefs]);
 
   // Highlight the from/to of the move that produced the shown position — the
   // latest move when live, or the reviewed move when stepping through history.
@@ -470,7 +449,6 @@ export default function GamePage() {
               checkSquare={checkSquare}
               lastMove={lastMove}
               outcomeAccent={boardAccent}
-              checkBeams={checkBeams}
               onSquareClick={handleSquareClick}
               canDragFrom={(file, rank) =>
                 isMyTurn && atLive && board.some((p) => p.file === file && p.rank === rank && p.color === myColor)

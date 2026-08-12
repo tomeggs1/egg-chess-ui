@@ -11,7 +11,8 @@ import { BoardSeams } from "./BoardSeams";
 import { boardTileSrc, boardVariantCount, boardDecals } from "../data/boardAssets";
 import { tileVariant, tileRotation, squaresFor } from "../data/boardThemes";
 import type { MoveTarget } from "./moves";
-import { ACCENT_DECOR, COLOR_ERROR, COLOR_ERROR_TRANSPARENT, CTA_PRIMARY } from "../constants";
+import { ACCENT_BRIGHT, ACCENT_DECOR, COLOR_ERROR, CTA_PRIMARY } from "../constants";
+import { DIALOG_FRAME, TEXT_PRIMARY } from "../theme/tokens";
 
 /** An arrow drawn from one square to another (e.g. a suggested move). */
 export interface BoardArrow {
@@ -38,7 +39,7 @@ interface BoardProps {
    * border dominates it. The corner radius scales with it.
    */
   framePad?: number;
-  /** The currently selected square (highlighted), or null. */
+  /** The currently selected square, or null. Shown by LIFTING the piece standing on it. */
   selectedSquare?: { file: number; rank: number } | null;
   /** The king square to flag as in check, or null. */
   checkSquare?: { file: number; rank: number } | null;
@@ -51,8 +52,6 @@ interface BoardProps {
   outcomeAccent?: string | null;
   /** Suggestion arrows to draw over the board (top explorer moves). */
   arrows?: BoardArrow[];
-  /** Red "beam" arrows from each checking piece to the king in check. */
-  checkBeams?: Array<{ from: { file: number; rank: number }; to: { file: number; rank: number } }>;
   /** Squares to mark as available moves/captures for the selection. */
   moveTargets?: MoveTarget[];
   /** Called with the clicked square. Presence makes squares interactive. */
@@ -66,17 +65,129 @@ interface BoardProps {
   pieces?: PlacedPiece[];
 }
 
+// --- king in check -------------------------------------------------------------
+//
+// All three layers key off COLOR_ERROR. They previously used a raw rgba(239,68,68) — #ef4444, the
+// pre-medieval error red the palette moved AWAY from because it sits on hue 0, which is reserved
+// for HP. Capture targets use COLOR_ERROR too, so the board has one red and the two meanings are
+// told apart by SHAPE: check gets a WASH plus a hard continuous ring plus a pulsing pool at the
+// king's feet; a capture target gets a soft centred glow with no ring and no wash. They also never
+// share a square, since a king is never a capture target.
+//
+// Alpha as an 8-digit hex suffix, matching COLOR_ERROR_TRANSPARENT's own form.
+const CHECK_WASH = `${COLOR_ERROR}52`; // 32%
+const CHECK_GLOW = `radial-gradient(ellipse at center, ${COLOR_ERROR}e6 0%, ${COLOR_ERROR}73 40%, ${COLOR_ERROR}00 72%)`;
+
+/**
+ * Ring thickness as a share of a square, because squares are fluid (`1fr` in a grid) and range from
+ * 80px in a session down to ~23px in a theme tooltip's diagram. A fixed 2px would be a heavy band at
+ * the small end. Derived from `maxSquareSize`, which is the cap rather than the rendered size, so the
+ * ring is very slightly heavy on a board narrower than its cap — a pixel at worst.
+ */
+const CHECK_RING_RATIO = 0.02;
+
+// --- selected piece ------------------------------------------------------------
+//
+// The selected piece is LIFTED — raised a little and given a cast shadow — and the square
+// itself is left alone. There used to be a gold wash plus a CTA_PRIMARY ring here, and both
+// failed on the default parchment board: the two square shades are only 2.38:1 apart, and
+// CTA_PRIMARY measures 1.27:1 against the dark one, so the ring vanished on half the board
+// and the wash sat on a warm surface of its own family.
+//
+// Lifting the piece instead of marking the square has a structural payoff: selection now
+// occupies NO part of the square, so it cannot collide with the hint ring, the last-move
+// wash or the check ring — all of which land on the same square often (taking a hint also
+// selects the piece).
+const LIFT_TRANSFORM = "translateY(-5%) scale(1.07)";
+const LIFT_SHADOW = "drop-shadow(0 5px 4px rgba(0,0,0,0.65))";
+/** Every piece carries this; the lifted one swaps in LIFT_SHADOW. */
+const PIECE_SHADOW = "drop-shadow(0 2px 2px rgba(0,0,0,0.55))";
+
+// --- legal move targets --------------------------------------------------------
+//
+// Borderless, and the fill FOLLOWS THE SQUARE: one hue cannot hold both shades when the
+// shades are 2.38:1 apart and the dot's gold sits between them. Composited through its own
+// alpha, CTA gold reads 1.75:1 on a light square but collapses to 1.14:1 on a dark one;
+// gilt at 70% brings the dark square back to 1.72:1, so neither shade is the weak one.
+//
+// The old dot used the same fill on both plus a black hairline and a cast shadow to survive
+// the dark square. Adapting the fill does that job without an outline.
+const MOVE_DOT_LIGHT = `${CTA_PRIMARY}89`; // 54%
+const MOVE_DOT_DARK = `${ACCENT_BRIGHT}b3`; // 70%
+
+// --- hint ----------------------------------------------------------------------
+//
+// A DUAL RING: a dark ring with a teal one inside it. The dark outer ring is what carries
+// the mark on both square shades — ACCENT_DECOR alone is 2.21:1 on light and 1.08:1 on
+// dark, so on its own it would disappear exactly like the old selection ring did.
+//
+// The wash is gone with it. It was a raw rgba(34,211,238) — #22d3ee, an off-palette cyan of
+// the same kind as the #ef4444 the check layers already moved away from.
+const HINT_RING_DARK = "rgba(0,0,0,0.7)";
+
+// --- capture targets -----------------------------------------------------------
+//
+// A soft red glow BEHIND the piece, replacing the four corner ticks that used to frame it.
+//
+// The reticle framed the piece because the square is OCCUPIED and anything drawn over the
+// piece hides it — a player who cannot tell what they are about to take has lost more than
+// the highlight gave them. Backlighting solves that outright: the glow sits in the cell, and
+// cells are below the piece layer, so the piece is never covered by it.
+//
+// The gradient stops at 60% of the disc. That is far enough out to clear a piece's shoulders
+// and read around the silhouette, and close enough in that the red never reaches the square's
+// edge — past roughly 66% it starts approaching the seam and reads as a tinted square rather
+// than as light behind a piece.
+const CAPTURE_GLOW_SIZE_PCT = 96;
+const CAPTURE_GLOW = `radial-gradient(circle at 50% 55%, ${COLOR_ERROR}eb 0%, ${COLOR_ERROR}9e 35%, ${COLOR_ERROR}00 60%)`;
+
 // Pulsing red glow at the base of a king in check.
 const checkPulse = keyframes`
   0%, 100% { opacity: 0.35; transform: translateX(-50%) scale(0.85); }
   50% { opacity: 0.9; transform: translateX(-50%) scale(1.1); }
 `;
 
-// Draw-in for the check beam: with each line's stroke-dashoffset seeded to its
-// full length (hidden), animating it to 0 grows the beam from the attacker to
-// the king. `from` is implicit (the seeded attribute), so no per-line CSS var.
-const beamGrow = keyframes`
-  to { stroke-dashoffset: 0; }
+// --- the frame ------------------------------------------------------------
+//
+// The board is framed by GameDialog's own eight-slice carved art (DIALOG_FRAME),
+// not by the CSS stone band this used to draw. Inside the art sits a two-part
+// ring: a 2px gold inlay, and a 1px black line between it and the playfield.
+//
+// The padding is DERIVED from the art rather than set beside it —
+//
+//     framePad = art edge thickness + inlay + black line
+//
+// — so the inlay's outer edge lands exactly on the art's inner edge and the
+// playfield fills everything the frame encloses. Nothing shows between them.
+//
+// Read backwards, that also makes `framePad` the single knob callers already
+// have: the art scales to whatever pad it is given, so the ~23px-square theme
+// tooltips keep a frame proportional to their board instead of one sized for a
+// 640px one. FRAME_PAD is chosen so the default lands at ~0.5, the scale the
+// art was cut for.
+const ART_EDGE = DIALOG_FRAME.edge.top.thickness; // 29 source px, all four sides
+/** Gold band and the black line inside it. Fixed px: these are hairlines, and a
+ *  hairline that scales stops being one. */
+const INLAY_W = 2;
+const BLACK_W = 1;
+const FRAME_PAD = ART_EDGE / 2 + INLAY_W + BLACK_W + 0.5; // 18
+/**
+ * The right edge seats 1px proud to line its band up with the corners — the
+ * rendered-px counterpart of DIALOG_FRAME.nudge, and left unscaled for the same
+ * reason: it corrects the output pixel grid, not the art.
+ */
+const RIGHT_NUDGE = 1;
+// Brushed metal: dark → bright → dark → bright, so the ring turns through two
+// lit faces and two shadowed ones as it goes around.
+const GOLD_STOPS = "#7d5a1e, #d2a84c 35%, #8a6323 70%, #d6ad54";
+/** One full turn of the gradient. Long and linear, so it reads as light moving
+ *  over metal rather than as an animation playing. */
+const SWEEP_MS = 40000;
+// A full turn, so the loop point is seamless: the gradient at 360° is the
+// gradient at 0° and nothing pops when it restarts.
+const goldSweep = keyframes`
+  from { --board-spin: 0deg; }
+  to { --board-spin: 360deg; }
 `;
 
 // Square colors now come from the active board theme (see squaresFor). Each
@@ -92,25 +203,6 @@ const KING_HEIGHT_PCT = 94;
 // Square-canvas sprite sets (theme.squareCanvas) fill this share of the cell,
 // centered. Near-full since their art already includes internal padding.
 const SQUARE_CANVAS_FILL_PCT = 96;
-// Carved-stone frame: a raised surround that reads as a physical board edge.
-// Deliberately low-chroma so it doesn't fight any board theme (grass/sand,
-// slate, green) — but WARM rather than the cool grey it used to be, which was
-// the one cool element left on an otherwise warm-stone page.
-// px of stone border around the playfield, at full size. Overridable, because it is a
-// FIXED number rather than a share of the board: at the ~23px squares the Academy's
-// theme tooltips use, a 16px border is 9% of the board on every side instead of the 2.5%
-// it is on a 640px board, and the diagram reads as a frame with a board inside it.
-const FRAME_PAD = 16;
-/** Corner radius at the default FRAME_PAD; scaled with it so a small board is not blobby. */
-const FRAME_RADIUS = 16;
-// Diagonal bevel: lit stone at the top-left → shadowed at the bottom-right.
-const STONE_FRAME_BG = "linear-gradient(150deg, #6f665a 0%, #554d43 52%, #3f3830 100%)";
-const FRAME_SHADOW = [
-  "inset 0 2px 1px rgba(255,255,255,0.18)", // top inner bevel highlight
-  "inset 0 -5px 9px rgba(0,0,0,0.5)", // bottom inner shadow (raised look)
-  "0 0 0 1px rgba(0,0,0,0.55)", // crisp outer edge so it reads on a dark page
-  "0 16px 34px rgba(0,0,0,0.5)", // grounding drop shadow
-].join(", ");
 // Pointer travel (px) before a press turns from a click into a drag. Below it,
 // the gesture stays a click so a slightly-shaky tap still selects.
 const DRAG_THRESHOLD_PX = 5;
@@ -121,10 +213,33 @@ const DRAG_SCALE = 1.08;
 // server rejected the move and the placement came back byte-identical, leaving
 // nothing to re-render off. Long enough to cover a normal round trip.
 const DROP_PIN_TIMEOUT_MS = 2000;
-const GRID_RING = [
-  "0 0 0 3px #37312a", // dark stone trim ring (warm, matching the frame)
-  "0 0 0 4px rgba(0,0,0,0.5)", // thin dark line just outside the trim
-  "inset 0 0 0 2px rgba(0,0,0,0.28)", // inner edge for the squares
+/**
+ * The playfield's own edge. The ring around it is no longer drawn here: the
+ * black line and the gold band are separate elements, because a box-shadow only
+ * takes a flat colour (so the gradient band cannot be one) and shadow order is
+ * fixed by the list (so the black could never sit above that band).
+ */
+const GRID_RING = "inset 0 0 0 1px rgba(0,0,0,0.35)";
+
+// --- coordinates ----------------------------------------------------------
+//
+// Tucked into the square corners, a-file ranks and rank-1 files.
+//
+// PARCHMENT, not the near-white this used to be: at the same lightness it costs
+// nothing in legibility, and white was the only pure-cool element on a board
+// that is otherwise entirely warm. Gilt and verdigris were the other candidates
+// and both are ruled out as already-spoken-for rather than as unreadable — gilt
+// is the legal-move dot (MOVE_DOT_DARK) and verdigris the hint ring
+// (ACCENT_DECOR), and a coordinate must never read as a game state.
+const COORD_SIZE = 12;
+// The outline is what carries the label across BOTH square shades and every
+// tile theme, so the hue only ever has to work once.
+const COORD_SHADOW = [
+  "-1px -1px 0 rgba(0,0,0,0.75)",
+  "1px -1px 0 rgba(0,0,0,0.75)",
+  "-1px 1px 0 rgba(0,0,0,0.75)",
+  "1px 1px 0 rgba(0,0,0,0.75)",
+  "0 1px 3px rgba(0,0,0,0.6)",
 ].join(", ");
 
 /**
@@ -149,7 +264,6 @@ export function Board({
   lastMove = null,
   outcomeAccent = null,
   arrows = [],
-  checkBeams = [],
   moveTargets,
   onSquareClick,
   canDragFrom,
@@ -373,9 +487,26 @@ export function Board({
     if (d.active) releaseDrag(d.from);
   };
 
-  // Shared by the frame and the two layers stacked on it, so a shrunken frame does
-  // not show square-cornered overlays over rounded stone.
-  const frameRadius = Math.round((FRAME_RADIUS * framePad) / FRAME_PAD);
+  // The art fills whatever pad it is given, minus the two hairlines that sit
+  // inside it. Floored at 1px so a caller passing an absurdly small pad degrades
+  // to a thin frame rather than inverting the arithmetic.
+  const artThickness = Math.max(1, framePad - INLAY_W - BLACK_W);
+  const artScale = artThickness / ART_EDGE;
+  /** A corner slice at the current scale, in rendered px. */
+  const corner = (c: keyof typeof DIALOG_FRAME.corner) => ({
+    w: DIALOG_FRAME.corner[c].w * artScale,
+    h: DIALOG_FRAME.corner[c].h * artScale,
+  });
+  const [tl, tr, bl, br] = (["tl", "tr", "bl", "br"] as const).map(corner);
+  // Edges stop one overlap short of each corner and pass under it, so the butt
+  // joint lands where the corner art is opaque and never shows.
+  const lap = DIALOG_FRAME.overlap * artScale;
+  // See CHECK_RING_RATIO.
+  const checkRing = Math.max(1, Math.round(maxSquareSize * CHECK_RING_RATIO));
+  // The hint's dual ring stacks TWO of these, so each band is half the check ring's
+  // weight — the pair then occupies the same total width as the single check ring and
+  // the two states stay comparable. Floored at 1px, where a 23px tooltip board lands.
+  const hintRing = Math.max(1, Math.round((maxSquareSize * CHECK_RING_RATIO) / 2));
 
   return (
     <Box
@@ -384,40 +515,132 @@ export function Board({
         width: "100%",
         maxWidth: maxSquareSize * 8 + framePad * 2,
         p: `${framePad}px`,
-        borderRadius: `${frameRadius}px`,
-        background: STONE_FRAME_BG,
-        boxShadow: FRAME_SHADOW,
         userSelect: "none",
-        // Faint wood grain on the frame (reuses the square-grain SVG).
-        "&::before": {
-          content: '""',
-          position: "absolute",
-          inset: 0,
-          borderRadius: `${frameRadius}px`,
-          backgroundImage: NOISE,
-          backgroundSize: "160px 160px",
-          opacity: 0.1,
-          mixBlendMode: "overlay",
-          pointerEvents: "none",
-        },
+        // No background and no box-shadow here. The corner slices are genuinely
+        // cut out, so anything painted on this rectangle shows through the
+        // carving. The grounding shadow moves onto the art layer instead — see
+        // there for why it is a filter and why it is not on this element.
       }}
     >
-      {/* Finished-game frame tint: fades a win/loss/draw gradient over the gray
-          stone frame, visible in the border around the board. Absent (fully
-          transparent → gray) for active games; the opacity transition makes the
-          color sweep in when a live game ends. */}
+      {/*
+        The gold inlay, behind the playfield and poking out by inlay + black on
+        every side.
+
+        The gradient is declared HERE rather than hoisted into a shared constant
+        or a :root variable, and it has to be: a custom property resolves its own
+        var() references on the element that declares it, so a --gold-gradient
+        defined further up would bake in that element's --board-spin (0deg) and
+        every child would inherit the frozen string. The sweep would silently do
+        nothing.
+
+        On a finished game the gold is REPLACED by the win/loss/draw gradient
+        rather than being tinted by an overlay on top of it — an overlay would
+        need a rectangle to paint on, which is exactly what the cut-out corners
+        no longer provide.
+      */}
+      <Box
+        aria-hidden
+        sx={{
+          position: "absolute",
+          zIndex: 0,
+          inset: `${framePad - BLACK_W - INLAY_W}px`,
+          borderRadius: "2px",
+          background: outcomeAccent ?? `linear-gradient(calc(135deg + var(--board-spin)), ${GOLD_STOPS})`,
+          transition: "background 0.8s ease",
+          animation: outcomeAccent ? undefined : `${goldSweep} ${SWEEP_MS}ms linear infinite`,
+          pointerEvents: "none",
+          "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+        }}
+      />
+      {/*
+        The black line, hard against the playfield and drawn ABOVE the gold. A
+        ring rather than a fill: border-box keeps the border inside the element's
+        own footprint, so its inner edge lands exactly on the playfield's edge.
+        At 1px, gold showing through even fractionally on a subpixel layout is
+        enough to make the line look muddy instead of crisp.
+      */}
+      <Box
+        aria-hidden
+        sx={{
+          position: "absolute",
+          zIndex: 2,
+          inset: `${framePad - BLACK_W}px`,
+          border: `${BLACK_W}px solid #000`,
+          borderRadius: "2px",
+          pointerEvents: "none",
+        }}
+      />
+      {/*
+        The carved frame: four tiling edges, then the four corners over them.
+        Corners sit ABOVE the playfield (z-index 3) because they are far deeper
+        than the edges — up to 68 source px against 29 — so they overhang the
+        board, and the board would otherwise square off the scrollwork.
+      */}
       <Box
         aria-hidden
         sx={{
           position: "absolute",
           inset: 0,
-          borderRadius: `${frameRadius}px`,
-          background: outcomeAccent ?? "transparent",
-          opacity: outcomeAccent ? 1 : 0,
-          transition: "opacity 0.8s ease",
           pointerEvents: "none",
+          // A box-shadow would trace this element's RECTANGLE and hang a hard
+          // edge behind the cut corners; drop-shadow follows the painted alpha,
+          // so the shadow takes the frame's real carved silhouette.
+          //
+          // Scoped to the art rather than to the board root deliberately: a
+          // filter on the root would re-rasterise all 64 squares and every piece
+          // behind the shadow on each frame of a drag. Here it only ever covers
+          // eight static slices.
+          filter: "drop-shadow(0 12px 22px rgba(0,0,0,0.55))",
         }}
-      />
+      >
+        {(
+          [
+            ["top", { top: 0, left: tl.w - lap, right: tr.w - lap, height: artThickness }, "repeat-x", "auto 100%"],
+            ["bottom", { bottom: 0, left: bl.w - lap, right: br.w - lap, height: artThickness }, "repeat-x", "auto 100%"],
+            ["left", { left: 0, top: tl.h - lap, bottom: bl.h - lap, width: artThickness }, "repeat-y", "100% auto"],
+            [
+              "right",
+              { right: -RIGHT_NUDGE, top: tr.h - lap, bottom: br.h - lap, width: artThickness },
+              "repeat-y",
+              "100% auto",
+            ],
+          ] as const
+        ).map(([side, pos, repeat, size]) => (
+          <Box
+            key={side}
+            sx={{
+              position: "absolute",
+              zIndex: 0,
+              ...pos,
+              backgroundImage: `url(${DIALOG_FRAME.art[side]})`,
+              backgroundRepeat: repeat,
+              backgroundSize: size,
+            }}
+          />
+        ))}
+        {(
+          [
+            ["tl", { top: 0, left: 0 }, tl],
+            ["tr", { top: 0, right: 0 }, tr],
+            ["bl", { bottom: 0, left: 0 }, bl],
+            ["br", { bottom: 0, right: 0 }, br],
+          ] as const
+        ).map(([key, pos, size]) => (
+          <Box
+            key={key}
+            sx={{
+              position: "absolute",
+              zIndex: 3,
+              ...pos,
+              width: size.w,
+              height: size.h,
+              backgroundImage: `url(${DIALOG_FRAME.art[key]})`,
+              backgroundRepeat: "no-repeat",
+              backgroundSize: "100% 100%",
+            }}
+          />
+        ))}
+      </Box>
       <Box
         ref={playfieldRef}
         onPointerDown={onSquareClick ? handlePointerDown : undefined}
@@ -429,7 +652,9 @@ export function Board({
           zIndex: 1,
           width: "100%",
           aspectRatio: "1 / 1",
-          borderRadius: "4px",
+          // Matches the black line and the inlay behind it; a 4px playfield
+          // inside a 2px ring showed the ring's corners standing off the board.
+          borderRadius: "2px",
           // A dragged piece leaves its cell; without this it'd be clipped at
           // the board edge mid-drag.
           overflow: dragFrom ? "visible" : "hidden",
@@ -457,7 +682,8 @@ export function Board({
                 tileVariant(file, rank, boardVariants),
               );
               const rotation = tile ? tileRotation(file, rank) : 0;
-              const isSelected = selectedSquare?.file === file && selectedSquare?.rank === rank;
+              // No isSelected here: the selected square is not marked at all — its PIECE is
+              // lifted instead, in the piece layer below.
               const isCheck = checkSquare?.file === file && checkSquare?.rank === rank;
               const isHint =
                 (hintMove?.from.file === file && hintMove?.from.rank === rank) ||
@@ -486,8 +712,9 @@ export function Board({
                     boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)",
                     minWidth: 0,
                     minHeight: 0,
-                    // Lift the selected cell so its oversized highlight isn't clipped by neighbors.
-                    zIndex: isSelected ? 2 : undefined,
+                    // Selection no longer draws anything on the square, so there is nothing here
+                    // to raise above the neighbouring cells — the lifted piece lives in the piece
+                    // layer, which is already above every cell.
                     // Faint grain overlay for the CSS Classic theme only.
                     ...(tile
                       ? {}
@@ -527,13 +754,11 @@ export function Board({
                         position: "absolute",
                         top: 2,
                         left: 3,
-                        fontSize: 10,
+                        fontSize: COORD_SIZE,
                         fontWeight: 700,
                         lineHeight: 1,
-                        // Light text with a dark outline — legible over any tile/theme.
-                        color: "#f4f4ef",
-                        textShadow:
-                          "-1px -1px 0 rgba(0,0,0,0.75), 1px -1px 0 rgba(0,0,0,0.75), -1px 1px 0 rgba(0,0,0,0.75), 1px 1px 0 rgba(0,0,0,0.75), 0 1px 3px rgba(0,0,0,0.6)",
+                        color: TEXT_PRIMARY,
+                        textShadow: COORD_SHADOW,
                         zIndex: 2,
                       }}
                     >
@@ -547,13 +772,11 @@ export function Board({
                         position: "absolute",
                         bottom: 2,
                         right: 4,
-                        fontSize: 10,
+                        fontSize: COORD_SIZE,
                         fontWeight: 700,
                         lineHeight: 1,
-                        // Light text with a dark outline — legible over any tile/theme.
-                        color: "#f4f4ef",
-                        textShadow:
-                          "-1px -1px 0 rgba(0,0,0,0.75), 1px -1px 0 rgba(0,0,0,0.75), -1px 1px 0 rgba(0,0,0,0.75), 1px 1px 0 rgba(0,0,0,0.75), 0 1px 3px rgba(0,0,0,0.6)",
+                        color: TEXT_PRIMARY,
+                        textShadow: COORD_SHADOW,
                         zIndex: 2,
                       }}
                     >
@@ -588,7 +811,13 @@ export function Board({
                       sx={{
                         position: "absolute",
                         inset: 0,
-                        backgroundColor: "rgba(239,68,68,0.32)",
+                        backgroundColor: CHECK_WASH,
+                        // The ring rides on the wash's own element rather than a third layer, and is
+                        // an INSET SHADOW rather than a border so it cannot shift what the square
+                        // contains. Steady, not pulsing: the glow beneath the piece already moves,
+                        // and a constant edge is what makes the square legible at a glance —
+                        // especially since the king covers most of the wash.
+                        boxShadow: `inset 0 0 0 ${checkRing}px ${COLOR_ERROR}`,
                         pointerEvents: "none",
                         zIndex: 1,
                       }}
@@ -605,8 +834,7 @@ export function Board({
                         height: "42%",
                         transform: "translateX(-50%)",
                         borderRadius: "50%",
-                        background:
-                          "radial-gradient(ellipse at center, rgba(239,68,68,0.9) 0%, rgba(239,68,68,0.45) 40%, rgba(239,68,68,0) 72%)",
+                        background: CHECK_GLOW,
                         filter: "blur(1px)",
                         pointerEvents: "none",
                         zIndex: 1,
@@ -614,28 +842,18 @@ export function Board({
                       }}
                     />
                   )}
-                  {isSelected && (
-                    <Box
-                      aria-hidden
-                      sx={{
-                        position: "absolute",
-                        // Extend past the cell so the highlight covers the tile edge/seam.
-                        inset: "-3px",
-                        backgroundColor: "rgba(201,162,39,0.30)",
-                        boxShadow: `inset 0 0 0 3px ${CTA_PRIMARY}`,
-                        pointerEvents: "none",
-                        zIndex: 1,
-                      }}
-                    />
-                  )}
+                  {/* No layer for the selected square: selection is the LIFTED PIECE (see
+                      LIFT_TRANSFORM, applied in the piece layer below). */}
                   {isHint && (
                     <Box
                       aria-hidden
                       sx={{
                         position: "absolute",
                         inset: 0,
-                        backgroundColor: "rgba(34,211,238,0.22)",
-                        boxShadow: `inset 0 0 0 3px ${ACCENT_DECOR}`,
+                        // Dual ring, no wash: dark outside, teal inside it. Drawn as one
+                        // element's stacked inset shadows rather than two layers — the outer
+                        // shadow is the narrower spread, so the teal lands inside it.
+                        boxShadow: `inset 0 0 0 ${hintRing}px ${HINT_RING_DARK}, inset 0 0 0 ${hintRing * 2}px ${ACCENT_DECOR}`,
                         pointerEvents: "none",
                         zIndex: 1,
                       }}
@@ -652,9 +870,8 @@ export function Board({
                         height: "26%",
                         transform: "translate(-50%, -50%)",
                         borderRadius: "50%",
-                        // Dual-tone: pale core reads on dark tiles, dark ring/shadow on light tiles.
-                        backgroundColor: "#8c6f1889",
-                        boxShadow: "0 0 0 1px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.5)",
+                        // Borderless; the fill adapts to the square instead. See MOVE_DOT_LIGHT.
+                        backgroundColor: isLight ? MOVE_DOT_LIGHT : MOVE_DOT_DARK,
                         pointerEvents: "none",
                         zIndex: 1,
                       }}
@@ -665,46 +882,19 @@ export function Board({
                       aria-hidden
                       sx={{
                         position: "absolute",
-                        inset: "7%",
+                        top: "50%",
+                        left: "50%",
+                        width: `${CAPTURE_GLOW_SIZE_PCT}%`,
+                        height: `${CAPTURE_GLOW_SIZE_PCT}%`,
+                        transform: "translate(-50%, -50%)",
+                        borderRadius: "50%",
+                        backgroundImage: CAPTURE_GLOW,
                         pointerEvents: "none",
+                        // Behind the piece: cells are below the piece layer, so this needs no
+                        // special handling — which is the whole point of backlighting.
                         zIndex: 1,
-                        // Dark outline so the red reticle reads on any tile.
-                        filter: "drop-shadow(0 0 1.5px rgba(0,0,0,0.85))",
                       }}
-                    >
-                      {[
-                        {
-                          top: 0,
-                          left: 0,
-                          borderTop: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderLeft: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderTopLeftRadius: "3px",
-                        },
-                        {
-                          top: 0,
-                          right: 0,
-                          borderTop: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderRight: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderTopRightRadius: "3px",
-                        },
-                        {
-                          bottom: 0,
-                          left: 0,
-                          borderBottom: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderLeft: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderBottomLeftRadius: "3px",
-                        },
-                        {
-                          bottom: 0,
-                          right: 0,
-                          borderBottom: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderRight: `3px solid ${COLOR_ERROR_TRANSPARENT}`,
-                          borderBottomRightRadius: "3px",
-                        },
-                      ].map((corner, i) => (
-                        <Box key={i} sx={{ position: "absolute", width: "30%", height: "30%", ...corner }} />
-                      ))}
-                    </Box>
+                    />
                   )}
                 </Box>
               );
@@ -731,8 +921,8 @@ export function Board({
               opacity: 0,
               zIndex: 2,
               pointerEvents: "none",
-              // A white ring reads against every board theme; the gold selection
-              // ring already marks the origin, so this stays neutral.
+              // A white ring reads against every board theme; the origin is already
+              // marked by its lifted piece, so this stays neutral.
               boxShadow: "inset 0 0 0 3px rgba(255,255,255,0.85), inset 0 0 0 4px rgba(0,0,0,0.35)",
               transition: "opacity 0.1s ease",
             }}
@@ -748,13 +938,17 @@ export function Board({
             const screenCol = orientation === "white" ? piece.file : 7 - piece.file;
             const screenRow = orientation === "white" ? 7 - piece.rank : piece.rank;
             const isDragging = dragFrom?.file === piece.file && dragFrom?.rank === piece.rank;
+            // Selection is drawn HERE rather than on the square — see LIFT_TRANSFORM. A piece
+            // being dragged is already lifted by the drag itself, so it is excluded: stacking
+            // both would scale the piece under the pointer.
+            const isLifted =
+              !isDragging && selectedSquare?.file === piece.file && selectedSquare?.rank === piece.rank;
             // A dropped piece awaiting its position update. The offset is held
             // only while the piece is still recorded at the origin: the moment
             // the position moves it, this goes false in the same commit that
             // moves the slot, so the two cancel and nothing visibly shifts.
             const isPinned = pinnedDrop != null && piece.id === pinnedDrop.pieceId;
-            const holdAtDrop =
-              isPinned && piece.file === pinnedDrop.from.file && piece.rank === pinnedDrop.from.rank;
+            const holdAtDrop = isPinned && piece.file === pinnedDrop.from.file && piece.rank === pinnedDrop.from.rank;
             // Slots are exactly one square wide, so a whole-square offset is a
             // plain 100%-per-square translate — no pixel math, resize-proof.
             const dropShift = holdAtDrop
@@ -808,11 +1002,18 @@ export function Board({
                           // king-relative ratios and stand it on the square.
                           bottom: "10%",
                           left: "50%",
-                          transform: "translateX(-50%)",
+                          // The lift composes with the centering translate this art needs —
+                          // replacing it outright would shift the piece half a square right.
+                          transform: isLifted ? `translateX(-50%) ${LIFT_TRANSFORM}` : "translateX(-50%)",
                           height: `${(pieceHeightRatio(theme, piece.type) * KING_HEIGHT_PCT).toFixed(1)}%`,
                           width: "auto",
                         }),
-                    filter: "drop-shadow(0 2px 2px rgba(0,0,0,0.55))",
+                    // Square-canvas sets have no centering transform to preserve, so the lift
+                    // stands alone. Applied on the IMG rather than on the slot, which the drag
+                    // handlers transform directly.
+                    ...(isLifted && theme.squareCanvas && { transform: LIFT_TRANSFORM }),
+                    filter: isLifted ? LIFT_SHADOW : PIECE_SHADOW,
+                    transition: "transform 0.13s ease, filter 0.13s ease",
                   }}
                 />
               </Box>
@@ -896,85 +1097,6 @@ export function Board({
                 );
               });
             })()}
-          </Box>
-        )}
-
-        {/* Check beams — a translucent red arrow from each checking piece to the
-            king. Behind the pieces (zIndex 2, like the suggestion arrows) so the
-            pieces sit on top of the beam. */}
-        {checkBeams.length > 0 && (
-          <Box
-            component="svg"
-            viewBox="0 0 8 8"
-            preserveAspectRatio="xMidYMid meet"
-            aria-hidden
-            sx={{
-              position: "absolute",
-              inset: 0,
-              zIndex: 2,
-              width: "100%",
-              height: "100%",
-              pointerEvents: "none",
-              // Each beam line draws in from the attacker toward the king.
-              "& line": { animation: `${beamGrow} 0.45s ease-out forwards` },
-            }}
-          >
-            {checkBeams.map((b) => {
-              const fCol = orientation === "white" ? b.from.file : 7 - b.from.file;
-              const fRow = orientation === "white" ? 7 - b.from.rank : b.from.rank;
-              const tCol = orientation === "white" ? b.to.file : 7 - b.to.file;
-              const tRow = orientation === "white" ? 7 - b.to.rank : b.to.rank;
-              const x1 = fCol + 0.5;
-              const y1 = fRow + 0.5;
-              const x2 = tCol + 0.5;
-              const y2 = tRow + 0.5;
-              const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-              const ux = (x2 - x1) / len;
-              const uy = (y2 - y1) / len;
-              const nx = -uy;
-              const ny = ux;
-              const headLen = 0.4;
-              const headHalf = 0.2;
-              const baseX = x2 - ux * headLen;
-              const baseY = y2 - uy * headLen;
-              // Dash length = the drawn segment; seeding dashoffset to it hides
-              // the line until the grow animation reels it in to 0.
-              const lineLen = Math.hypot(baseX - x1, baseY - y1) || 1;
-              return (
-                <g key={`${b.from.file},${b.from.rank}-${b.to.file},${b.to.rank}`}>
-                  {/* Soft glow underlay, then the core line, then the head. */}
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={baseX}
-                    y2={baseY}
-                    stroke={COLOR_ERROR}
-                    strokeOpacity={0.25}
-                    strokeWidth={0.22}
-                    strokeLinecap="round"
-                    strokeDasharray={lineLen}
-                    strokeDashoffset={lineLen}
-                  />
-                  <line
-                    x1={x1}
-                    y1={y1}
-                    x2={baseX}
-                    y2={baseY}
-                    stroke={COLOR_ERROR}
-                    strokeOpacity={0.55}
-                    strokeWidth={0.15}
-                    strokeLinecap="round"
-                    strokeDasharray={lineLen}
-                    strokeDashoffset={lineLen}
-                  />
-                  <polygon
-                    points={`${x2},${y2} ${baseX + nx * headHalf},${baseY + ny * headHalf} ${baseX - nx * headHalf},${baseY - ny * headHalf}`}
-                    fill={COLOR_ERROR}
-                    fillOpacity={0.55}
-                  />
-                </g>
-              );
-            })}
           </Box>
         )}
       </Box>

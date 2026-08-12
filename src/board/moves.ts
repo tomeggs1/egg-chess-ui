@@ -299,3 +299,28 @@ export function legalMoves(
     return !isInCheck(next, mover.color, defs);
   });
 }
+
+/**
+ * The square of whichever king is in check, or null — the OPPONENT's checked first.
+ *
+ * The order matters for puzzles: half the Academy's motifs end in a check or a mate, so the
+ * interesting king is almost always the opponent's, and flagging the solver's first would highlight
+ * the wrong one in the positions that matter most.
+ *
+ * Shared by the puzzle surfaces (session, review) rather than re-derived per page: it is two calls
+ * and a ternary, which is exactly the size of thing that gets copied with the sides swapped.
+ */
+export function checkedKingSquare(
+  pieces: PlacedPiece[],
+  solverColor: PieceColor,
+  defs: DefMap,
+): { file: number; rank: number } | null {
+  const opponent: PieceColor = solverColor === "white" ? "black" : "white";
+  if (isInCheck(pieces, opponent, defs)) {
+    return findKingSquare(pieces, opponent);
+  }
+  if (isInCheck(pieces, solverColor, defs)) {
+    return findKingSquare(pieces, solverColor);
+  }
+  return null;
+}
