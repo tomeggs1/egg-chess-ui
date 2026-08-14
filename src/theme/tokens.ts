@@ -262,6 +262,18 @@ export const SHADOW = {
 /** Inset shadow that makes a panel look carved rather than floating. */
 export const CARVED = "inset 0 1px 0 rgba(255, 235, 190, 0.07), inset 0 -2px 4px rgba(0, 0, 0, 0.55)";
 
+/**
+ * The gilt hairline rule: brightest at the centre, transparent at both ends.
+ *
+ * Use as a `background` on a 1px-tall element or `::before`. The fade is what
+ * makes it work in narrow places — a flat rule ends in a visible stub, this one
+ * simply stops existing. Already the Rankings tab indicator and the rule above
+ * the gem balance; extracted here on its third use.
+ */
+export const GILT_RULE =
+  `linear-gradient(90deg, transparent 0%, ${ACCENT_PRIMARY} 28%,`
+  + ` ${ACCENT_BRIGHT} 50%, ${ACCENT_PRIMARY} 72%, transparent 100%)`;
+
 // ============================================================================
 // Texture
 // ----------------------------------------------------------------------------

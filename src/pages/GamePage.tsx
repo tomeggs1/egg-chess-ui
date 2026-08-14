@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { Board } from "../board/Board";
 import { parsePlacement, reconcilePieceIds, type PlacedPiece } from "../board/fen";
@@ -15,26 +15,31 @@ import { GameMovesPanel } from "../components/GameMovesPanel";
 import { WinConfetti } from "../components/WinConfetti";
 import StartGameDialog from "../components/StartGameDialog";
 import { GameButton } from "../components/GameButton";
+import { GemCost } from "../components/GemCost";
 import ScrollImage from "../assets/images/long-scroll.webp";
 import { uiPieceSrc } from "../data/pieceAssets";
+import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
   useAcceptDraw,
   useClaimTimeout,
   useDeclineDraw,
   useGame,
+  useHint,
   useOfferDraw,
   useResign,
   useSubmitMove,
 } from "../hooks/useGame";
 import { useGameChannel } from "../hooks/useGameChannel";
+import { useRematchBotGame } from "../hooks/useBots";
 import { xpKey } from "../hooks/useXp";
-import { useInvalidateGems } from "../hooks/useGems";
+import { useGems, useInvalidateGems } from "../hooks/useGems";
 import type { XpAward } from "../api/xp";
 import { useFriends } from "../hooks/useFriends";
 import { useSound } from "../audio/SoundContext";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
 import { OpponentType } from "../data/types";
+import { HINT_PER_LEVEL, gameHintWillCharge } from "../gems/prices";
 import type { PlayerSummary } from "../api/friends";
 import ResignEmblem from "../assets/images/resign-large.webp";
 import {
@@ -53,6 +58,11 @@ import {
 } from "../constants";
 
 type Square = { file: number; rank: number };
+
+/** "e2" -> { file: 4, rank: 1 }. The hint API speaks algebraic; the board doesn't. */
+function parseSquare(name: string): Square {
+  return { file: name.charCodeAt(0) - 97, rank: Number(name[1]) - 1 };
+}
 
 /**
  * Whether the given move was a castle: a king stepping two or more files
@@ -110,7 +120,27 @@ function scrollResult(state: import("../api/games").GameState): { headline: stri
  * service sends, selection/targets come from the server's legal-move list, and
  * moves are submitted over REST while updates arrive over the game's STOMP topic.
  */
+/**
+ * Remounts the game screen whenever the game changes.
+ *
+ * <p>React Router renders the same element for {@code /game/:gameId} whatever the
+ * id, so moving from one game to another — which the bot Rematch button makes a
+ * single click — reconciles the SAME component instance and keeps every piece of
+ * its state. The visible symptom was win confetti replaying at the start of a
+ * rematch, because `celebrate` latches true and nothing had reset it; the board's
+ * animation baseline, the sound baseline, the reviewed ply and the XP snapshot
+ * were all carrying over too.
+ *
+ * <p>Keying on the id throws all of it away at once. The alternative — resetting
+ * each piece in an effect — is the same bug waiting for the next person who adds
+ * state and doesn't know they have to.
+ */
 export default function GamePage() {
+  const { gameId } = useParams();
+  return <LiveGame key={gameId ?? "none"} />;
+}
+
+function LiveGame() {
   const { gameId } = useParams();
   const id = gameId ?? "";
   const { player } = useAuth();
@@ -163,10 +193,31 @@ export default function GamePage() {
     prevPieces.current = board;
   }, [board]);
 
+  // A hint belongs to one position; the moment the game moves on it is stale.
+  useEffect(() => {
+    setHintMove(null);
+    hint.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.moves.length]);
+
   const me = player?.username;
   const myColor: PieceColor | null =
     state && me === state.whiteUsername ? "white" : state && me === state.blackUsername ? "black" : null;
   const isMyTurn = !!state && state.status === "ACTIVE" && myColor != null && state.sideToMove === myColor;
+  // Whether the opponent is a bot. Independent of which side you are: a bot game
+  // has exactly one bot in it either way.
+  const versusBot = !!state && (state.whiteIsBot || state.blackIsBot);
+  const navigate = useNavigate();
+  const rematchBot = useRematchBotGame();
+  const hint = useHint(id);
+  const { data: gemBalance } = useGems();
+  // The revealed hint for the CURRENT ply. Held here rather than on the server:
+  // only the level is persisted, so a reload forgets the squares — which is fine,
+  // the next click re-reveals at the level already paid for.
+  const [hintMove, setHintMove] = useState<{
+    from: Square;
+    to: Square | null;
+  } | null>(null);
 
   // The XP each side earned from this game arrives ONLY on the settling response;
   // a later refetch of an over game carries none. Snapshot it so the quiet "+XP"
@@ -444,6 +495,9 @@ export default function GamePage() {
               pieces={board}
               orientation={orientation}
               maxSquareSize={160}
+              hintMove={
+                hintMove ? { from: hintMove.from, to: hintMove.to ?? hintMove.from } : null
+              }
               selectedSquare={selected}
               moveTargets={moveTargets}
               checkSquare={checkSquare}
@@ -496,6 +550,27 @@ export default function GamePage() {
 
           {!over && myColor && (
             <GameControls
+              versusBot={versusBot}
+              onHint={() =>
+                hint.mutate(undefined, {
+                  onSuccess: (revealed) =>
+                    setHintMove({
+                      from: parseSquare(revealed.fromSquare),
+                      to: revealed.toSquare ? parseSquare(revealed.toSquare) : null,
+                    }),
+                })
+              }
+              hintPending={hint.isPending}
+              // Past the per-game cap hints are free, so an empty balance stops
+              // being a reason to block: only a BILLABLE hint needs funds. Being
+              // broke greys the button rather than failing the click, and the
+              // price on it explains why.
+              hintPriced={gameHintWillCharge(state.hintsUsed)}
+              hintDisabled={
+                !isMyTurn ||
+                (gameHintWillCharge(state.hintsUsed) && (gemBalance?.balance ?? 0) < HINT_PER_LEVEL)
+              }
+              hintLevel={hintMove ? (hintMove.to ? 2 : 1) : 0}
               drawOfferedToMe={!!state.drawOfferBy && state.drawOfferBy !== myColor}
               drawOfferedByMe={state.drawOfferBy === myColor}
               onOfferDraw={() => offerDraw.mutate()}
@@ -655,15 +730,39 @@ export default function GamePage() {
               })()}
             </Box>
           )}
-          {over && opponent && (
+          {over && (opponent || versusBot) && (
             <Box sx={{ textAlign: "center", width: "100%" }}>
               {/* The one primary on this screen, and only once the game is
                   over — playing again is the forward action from a finished
                   board. Natural width now: the 150px it used to be carried the
-                  presence a flat fill needed, which the plaque supplies. */}
-              <GameButton id="rematch" variant="primary" onClick={() => setRematchOpen(true)}>
-                Rematch
+                  presence a flat fill needed, which the plaque supplies.
+
+                  Against a bot there is nothing to negotiate, so this starts the
+                  next game outright instead of reopening the start dialog: same
+                  opponent, same variant, same clock, same colours. */}
+              <GameButton
+                id="rematch"
+                variant="primary"
+                disabled={rematchBot.isPending}
+                onClick={() => {
+                  if (versusBot) {
+                    rematchBot.mutate(state.id, {
+                      onSuccess: (next) => navigate(`/game/${next.id}`),
+                    });
+                    return;
+                  }
+                  setRematchOpen(true);
+                }}
+              >
+                {rematchBot.isPending ? "Starting…" : "Rematch"}
               </GameButton>
+              {rematchBot.isError && (
+                <Typography sx={{ mt: 0.75, fontSize: "0.8rem", color: COLOR_ERROR }}>
+                  {rematchBot.error instanceof ApiError && rematchBot.error.detail
+                    ? rematchBot.error.detail
+                    : "Could not start a rematch."}
+                </Typography>
+              )}
             </Box>
           )}
         </Stack>
@@ -891,8 +990,18 @@ function Clock({
 /**
  * In-game actions: offer a draw or resign. When the opponent has an outstanding
  * offer, the draw control becomes an Accept/Decline pair instead.
+ *
+ * <p>Against a bot the draw control is replaced by Hint. A bot has nobody to
+ * answer an offer — the server rejects one outright — while a hint is the thing
+ * that only makes sense when you're playing alone.
  */
 function GameControls({
+  versusBot,
+  onHint,
+  hintPending,
+  hintDisabled,
+  hintPriced,
+  hintLevel,
   drawOfferedToMe,
   drawOfferedByMe,
   onOfferDraw,
@@ -900,6 +1009,12 @@ function GameControls({
   onDeclineDraw,
   onResign,
 }: {
+  versusBot: boolean;
+  onHint: () => void;
+  hintPending: boolean;
+  hintDisabled: boolean;
+  hintPriced: boolean;
+  hintLevel: number;
   drawOfferedToMe: boolean;
   drawOfferedByMe: boolean;
   onOfferDraw: () => void;
@@ -921,7 +1036,10 @@ function GameControls({
     wasOffered.current = drawOfferedToMe;
   }, [drawOfferedToMe, play]);
 
-  if (drawOfferedToMe) {
+  // A bot never offers a draw (the server refuses one in either direction), so
+  // this prompt can't legitimately appear — but if some stale state ever said so,
+  // showing an offer with nobody behind it would be worse than ignoring it.
+  if (drawOfferedToMe && !versusBot) {
     return (
       <Stack
         direction="column"
@@ -977,15 +1095,34 @@ function GameControls({
           offered" is 148px against Resign's 85px, and with nowrap in force each
           keeps its own label's width and splits only the slack. Equal halves
           would put "Draw offered" on two lines in this 320px panel. */}
-      <GameButton
-        id="offer-draw"
-        variant="secondary"
-        disabled={drawOfferedByMe}
-        onClick={onOfferDraw}
-        sx={{ flex: 1 }}
-      >
-        {drawOfferedByMe ? "Draw offered" : "Offer draw"}
-      </GameButton>
+      {versusBot ? (
+        // Takes the draw control's slot rather than being added beside it: a
+        // draw offer is meaningless against a bot, and a hint only makes sense
+        // when there is no opponent to be unfair to. Disabled until the hint
+        // itself is built — it will spend a gem, so it needs that flow first.
+        <GameButton
+          id="hint"
+          variant="secondary"
+          onClick={onHint}
+          disabled={hintDisabled || hintPending || hintLevel >= 2}
+          sx={{ flex: 1 }}
+        >
+          {hintLevel >= 2 ? "Hint shown" : hintPending ? "…" : hintLevel === 1 ? "Hint: Move" : "Hint"}
+          {/* Only while it will actually bill: past the game's charged levels
+              hints are free, and showing a price then would be a lie. */}
+          {hintLevel < 2 && hintPriced && <GemCost amount={HINT_PER_LEVEL} />}
+        </GameButton>
+      ) : (
+        <GameButton
+          id="offer-draw"
+          variant="secondary"
+          disabled={drawOfferedByMe}
+          onClick={onOfferDraw}
+          sx={{ flex: 1 }}
+        >
+          {drawOfferedByMe ? "Draw offered" : "Offer draw"}
+        </GameButton>
+      )}
       {/* Danger tints the label only, and it is secondary because it has to be:
           no red clears AA on the gilt fill. The real guard is the confirmation
           this opens, where Cancel holds the primary. */}

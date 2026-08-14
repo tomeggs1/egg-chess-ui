@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { OpponentType, TimerCategory, TimerOptions } from "../data/types";
-import {
-  Alert,
-  Box,
-  Stack,
-  Typography,
-  TextField,
-  Autocomplete,
-  MenuItem,
-} from "@mui/material";
+import { Alert, Box, Stack, Typography, TextField, Autocomplete, MenuItem } from "@mui/material";
 import FriendIcon from "@mui/icons-material/HandshakeRounded";
 import { GameButton } from "./GameButton";
 import { GameCheck } from "./GameCheck";
@@ -29,10 +22,12 @@ import { uiPieceSrc } from "../data/pieceAssets";
 import { useGameCatalog } from "../data/GameCatalogContext";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { GameDialog } from "./GameDialog";
+import { BotSelect } from "./BotSelect";
 import { useAuth } from "../auth/AuthContext";
 import { useFriends } from "../hooks/useFriends";
 import { useOnlineFriends } from "../hooks/usePresence";
 import { useCreateChallenge } from "../hooks/useChallenges";
+import { useBots, useCreateBotGame } from "../hooks/useBots";
 import { ApiError } from "../api/client";
 import type { PlayerSummary } from "../api/friends";
 import type { ColorPreference } from "../api/challenges";
@@ -55,7 +50,14 @@ const emptyForm = {
   matchRatingFrom: -100 as number | null,
   matchRatingTo: 100,
   playAs: "random" as "white" | "black" | "random",
+  botCode: "",
 };
+
+// Bot games start from a different place than human ones: they're always casual
+// (the server refuses to rate them, since a fixed, endlessly repeatable opponent
+// would make the ladder meaningless), and untimed by default — there's no
+// opponent to keep waiting.
+const botForm = { ...emptyForm, rated: false, timer: "unlimited" };
 
 const matchRatingFromOptions: Record<string, number | null> = {
   Any: null,
@@ -83,7 +85,6 @@ const matchRatingToLabel = (value: number | null) =>
   Object.keys(matchRatingToOptions).find((label) => matchRatingToOptions[label] === value) ?? "";
 
 const DIALOG_FORM_ID = "start-game-form";
-
 
 // Hyphenated roles can't be written as a JSX tag (no bracket access in tag
 // names), so bind it once. Shares art with the `random` role — see icons/index.tsx.
@@ -128,6 +129,12 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
   const { data: friendships } = useFriends();
   const { data: onlineFriends } = useOnlineFriends();
   const createChallenge = useCreateChallenge();
+  const navigate = useNavigate();
+
+  const isBotGame = opponentType === OpponentType.BOT;
+  // Only fetch the roster when it's actually needed.
+  const { data: bots, isLoading: botsLoading } = useBots(open && isBotGame);
+  const createBotGame = useCreateBotGame();
 
   // The current player's friends, resolved from each accepted friendship.
   const friends: PlayerSummary[] = useMemo(() => {
@@ -139,34 +146,63 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
   useEffect(() => {
     if (!open) return;
     setForm({
-      ...emptyForm,
+      ...(isBotGame ? botForm : emptyForm),
       opponentSubType: presetFriend ? "friend" : emptyForm.opponentSubType,
       friendId: presetFriend ? presetFriend.username : "",
     });
     createChallenge.reset();
+    createBotGame.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, presetFriend]);
+  }, [open, presetFriend, isBotGame]);
+
+  // No bot is preselected on purpose. The opponent field shows a placeholder
+  // until you choose, so picking is a decision you made rather than one made for
+  // you — and Start stays disabled until then, which is the honest state.
 
   const isFormComplete = () => {
     if (form.gameType === "" || form.timer === "") return false;
+    if (isBotGame) return form.botCode !== "";
     if (form.opponentSubType === "friend" && form.friendId === "") return false;
     return true;
   };
 
   function handleClose() {
-    setForm(emptyForm);
+    setForm(isBotGame ? botForm : emptyForm);
     createChallenge.reset();
+    createBotGame.reset();
     onClose();
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    // Only the "challenge a friend" path is wired up; random matchmaking and
-    // bot play aren't implemented yet.
-    if (opponentType !== OpponentType.HUMAN || form.opponentSubType !== "friend" || !form.friendId) {
+    const timer = TIMER_BY_ID[form.timer];
+
+    if (isBotGame) {
+      if (!form.botCode) return;
+      createBotGame.mutate(
+        {
+          botCode: form.botCode,
+          gameDefinitionId: form.gameType,
+          color: form.playAs,
+          initialSeconds: timer?.initial_time ?? undefined,
+          increment: timer?.increment ?? 0,
+        },
+        {
+          // A bot game is live the moment it's created — there's no challenge to
+          // accept — so go straight to the board.
+          onSuccess: (game) => {
+            handleClose();
+            navigate(`/game/${game.id}`);
+          },
+        },
+      );
       return;
     }
-    const timer = TIMER_BY_ID[form.timer];
+
+    // Random matchmaking isn't implemented yet.
+    if (form.opponentSubType !== "friend" || !form.friendId) {
+      return;
+    }
     const colorPreference: ColorPreference =
       form.playAs === "white" ? "WHITE" : form.playAs === "black" ? "BLACK" : "RANDOM";
     createChallenge.mutate(
@@ -182,438 +218,444 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
     );
   }
 
+  const pending = isBotGame ? createBotGame : createChallenge;
   const challengeError =
-    createChallenge.error instanceof ApiError
-      ? createChallenge.error.detail
-      : createChallenge.isError
-        ? "Could not send the challenge."
+    pending.error instanceof ApiError
+      ? pending.error.detail
+      : pending.isError
+        ? isBotGame
+          ? "Could not start the game."
+          : "Could not send the challenge."
         : null;
-  const submitting = createChallenge.isPending;
+  const submitting = pending.isPending;
   // Random matchmaking isn't implemented yet — surface a message and block submit.
   const randomUnavailable = opponentType === OpponentType.HUMAN && form.opponentSubType === "random";
 
   return (
-    <GameDialog
-      open={open}
-      onClose={handleClose}
-      emblem={PlayEmblem}
-      title="Start a New Game"
-    >
-        <form id={DIALOG_FORM_ID} onSubmit={handleSubmit}>
-          <Stack direction="column" sx={{ gap: "16px", mt: 1 }}>
-            <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
-              <Typography
-                variant="body2"
+    <GameDialog open={open} onClose={handleClose} emblem={PlayEmblem} title="Start a New Game">
+      <form id={DIALOG_FORM_ID} onSubmit={handleSubmit}>
+        <Stack direction="column" sx={{ gap: "16px", mt: 1 }}>
+          <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                color: TEXT_PRIMARY,
+                width: "90px",
+                marginRight: "8px",
+                marginTop: "15px",
+                whitespace: "nowrap",
+              }}
+            >
+              Game Type:
+            </Typography>
+            <Box sx={{ minWidth: "250px" }}>
+              <Autocomplete
+                options={games}
+                getOptionLabel={(option) => option.name}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                value={games.find((game) => game.id === form.gameType) ?? null}
+                onChange={(_event, value) => setForm((prev) => ({ ...prev, gameType: value?.id ?? "" }))}
+                fullWidth
                 sx={{
-                  fontWeight: 600,
-                  color: TEXT_PRIMARY,
-                  width: "90px",
-                  marginRight: "8px",
-                  marginTop: "15px",
-                  whitespace: "nowrap",
+                  "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
+                  "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
                 }}
-              >
-                Game Type:
-              </Typography>
-              <Box sx={{ minWidth: "250px" }}>
-                <Autocomplete
-                  options={games}
-                  getOptionLabel={(option) => option.name}
-                  isOptionEqualToValue={(option, value) => option.id === value.id}
-                  value={games.find((game) => game.id === form.gameType) ?? null}
-                  onChange={(_event, value) => setForm((prev) => ({ ...prev, gameType: value?.id ?? "" }))}
-                  fullWidth
-                  sx={{
-                    "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
-                    "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
-                  }}
-                  slotProps={{
-                    paper: {
-                      sx: {
-                        bgcolor: SURFACE_800,
-                        color: TEXT_PRIMARY,
-                        border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
+                slotProps={{
+                  paper: {
+                    sx: {
+                      bgcolor: SURFACE_800,
+                      color: TEXT_PRIMARY,
+                      border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
+                    },
+                  },
+                  listbox: {
+                    sx: {
+                      "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
+                      "& .MuiAutocomplete-option[aria-selected='true']": {
+                        backgroundColor: "rgba(201, 162, 39, 0.20)",
+                      },
+                      "& .MuiAutocomplete-option.Mui-focused": {
+                        backgroundColor: "rgba(201, 162, 39, 0.15)",
                       },
                     },
-                    listbox: {
-                      sx: {
-                        "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
-                        "& .MuiAutocomplete-option[aria-selected='true']": {
-                          backgroundColor: "rgba(201, 162, 39, 0.20)",
-                        },
-                        "& .MuiAutocomplete-option.Mui-focused": {
-                          backgroundColor: "rgba(201, 162, 39, 0.15)",
-                        },
-                      },
-                    },
-                  }}
-                  renderOption={(props, option) => {
-                    const { key, ...optionProps } = props as typeof props & { key?: React.Key };
-                    return (
+                  },
+                }}
+                renderOption={(props, option) => {
+                  const { key, ...optionProps } = props as typeof props & { key?: React.Key };
+                  return (
+                    <Box
+                      component="li"
+                      key={key}
+                      {...optionProps}
+                      sx={{ display: "flex", alignItems: "center", gap: "15px" }}
+                    >
                       <Box
-                        component="li"
-                        key={key}
-                        {...optionProps}
-                        sx={{ display: "flex", alignItems: "center", gap: "15px" }}
-                      >
-                        <Box
-                          component="img"
-                          src={option.icon}
-                          alt=""
-                          sx={{ width: 24, height: 24, borderRadius: `${RADIUS.sm}px` }}
-                        />
-                        <Typography variant="body2" sx={{ color: TEXT_PRIMARY, marginLeft: "8px" }}>
-                          {option.name}
-                        </Typography>
-                      </Box>
-                    );
-                  }}
-                  renderInput={(params) => {
-                    const selected = games.find((game) => game.id === form.gameType);
-                    return (
-                      <TextField
-                        {...params}
-                        autoComplete="game-type"
-                        required
-                        slotProps={{
-                          ...params.slotProps,
-                          input: {
-                            ...params.slotProps.input,
-                            startAdornment: (
-                              <>
-                                {selected && (
-                                  <Box
-                                    component="img"
-                                    src={selected.icon}
-                                    alt=""
-                                    sx={{ width: 22, height: 22, borderRadius: `${RADIUS.sm}px`, ml: "6px", mr: "8px" }}
-                                  />
-                                )}
-                                {params.slotProps.input.startAdornment}
-                              </>
-                            ),
-                          },
-                        }}
+                        component="img"
+                        src={option.icon}
+                        alt=""
+                        sx={{ width: 24, height: 24, borderRadius: `${RADIUS.sm}px` }}
                       />
-                    );
-                  }}
-                />
-              </Box>
-            </Stack>
-            <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
-              <Typography
-                variant="body2"
-                sx={{
-                  fontWeight: 600,
-                  color: TEXT_PRIMARY,
-                  width: "90px",
-                  marginRight: "8px",
-                  marginTop: "15px",
-                  whiteSpace: "nowrap",
+                      <Typography variant="body2" sx={{ color: TEXT_PRIMARY, marginLeft: "8px" }}>
+                        {option.name}
+                      </Typography>
+                    </Box>
+                  );
                 }}
-              >
-                Timer:
-              </Typography>
-              <Box sx={{ minWidth: "250px" }}>
-                <Autocomplete
-                  options={TIMER_OPTION_IDS}
-                  groupBy={(id) => TIMER_BY_ID[id].category}
-                  // Options and value are preset ids; label (input text) resolves to
-                  // the name, and the category is shown via the icon in renderInput.
-                  getOptionLabel={(id) => TIMER_BY_ID[id]?.name ?? id}
-                  value={form.timer || null}
-                  onChange={(_event, value) => setForm((prev) => ({ ...prev, timer: value ?? "" }))}
-                  fullWidth
-                  sx={{
-                    "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
-                    "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
-                  }}
-                  slotProps={{
-                    paper: {
-                      sx: {
-                        bgcolor: SURFACE_800,
-                        color: TEXT_PRIMARY,
-                        border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
+                renderInput={(params) => {
+                  const selected = games.find((game) => game.id === form.gameType);
+                  return (
+                    <TextField
+                      {...params}
+                      autoComplete="game-type"
+                      required
+                      slotProps={{
+                        ...params.slotProps,
+                        input: {
+                          ...params.slotProps.input,
+                          startAdornment: (
+                            <>
+                              {selected && (
+                                <Box
+                                  component="img"
+                                  src={selected.icon}
+                                  alt=""
+                                  sx={{ width: 22, height: 22, borderRadius: `${RADIUS.sm}px`, ml: "6px", mr: "8px" }}
+                                />
+                              )}
+                              {params.slotProps.input.startAdornment}
+                            </>
+                          ),
+                        },
+                      }}
+                    />
+                  );
+                }}
+              />
+            </Box>
+          </Stack>
+          <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                color: TEXT_PRIMARY,
+                width: "90px",
+                marginRight: "8px",
+                marginTop: "15px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Timer:
+            </Typography>
+            <Box sx={{ minWidth: "250px" }}>
+              <Autocomplete
+                options={TIMER_OPTION_IDS}
+                groupBy={(id) => TIMER_BY_ID[id].category}
+                // Options and value are preset ids; label (input text) resolves to
+                // the name, and the category is shown via the icon in renderInput.
+                getOptionLabel={(id) => TIMER_BY_ID[id]?.name ?? id}
+                value={form.timer || null}
+                onChange={(_event, value) => setForm((prev) => ({ ...prev, timer: value ?? "" }))}
+                fullWidth
+                sx={{
+                  "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
+                  "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
+                }}
+                slotProps={{
+                  paper: {
+                    sx: {
+                      bgcolor: SURFACE_800,
+                      color: TEXT_PRIMARY,
+                      border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
+                    },
+                  },
+                  listbox: {
+                    sx: {
+                      "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
+                      "& .MuiAutocomplete-option[aria-selected='true']": {
+                        backgroundColor: "rgba(201, 162, 39, 0.20)",
+                      },
+                      "& .MuiAutocomplete-option.Mui-focused": {
+                        backgroundColor: "rgba(201, 162, 39, 0.15)",
+                      },
+                      // Category header styling on the dark paper.
+                      "& .MuiAutocomplete-groupLabel": {
+                        backgroundColor: CTA_PRIMARY_DARK,
+                        color: ACCENT_PRIMARY,
+                        fontWeight: 700,
+                        fontSize: "0.75rem",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                      },
+                      // Indent options under their category for a hierarchical look.
+                      "& .MuiAutocomplete-groupUl .MuiAutocomplete-option": {
+                        paddingLeft: "24px",
                       },
                     },
-                    listbox: {
-                      sx: {
-                        "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
-                        "& .MuiAutocomplete-option[aria-selected='true']": {
-                          backgroundColor: "rgba(201, 162, 39, 0.20)",
-                        },
-                        "& .MuiAutocomplete-option.Mui-focused": {
-                          backgroundColor: "rgba(201, 162, 39, 0.15)",
-                        },
-                        // Category header styling on the dark paper.
-                        "& .MuiAutocomplete-groupLabel": {
-                          backgroundColor: CTA_PRIMARY_DARK,
-                          color: ACCENT_PRIMARY,
-                          fontWeight: 700,
-                          fontSize: "0.75rem",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.05em",
-                        },
-                        // Indent options under their category for a hierarchical look.
-                        "& .MuiAutocomplete-groupUl .MuiAutocomplete-option": {
-                          paddingLeft: "24px",
-                        },
-                      },
-                    },
-                  }}
-                  renderGroup={(params) => {
-                    const Icon = TIMER_CATEGORY_ICON[params.group as TimerCategory];
-                    return (
-                      <li key={params.key}>
-                        <Box
-                          className="MuiAutocomplete-groupLabel"
-                          sx={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
-                            px: "16px",
-                            py: "8px",
-                            position: "sticky",
-                            top: "-8px",
-                          }}
-                        >
-                          {Icon && <Icon fontSize="small" sx={{ color: ACCENT_PRIMARY }} />}
-                          {params.group}
-                        </Box>
-                        <ul className="MuiAutocomplete-groupUl" style={{ padding: 0, margin: 0 }}>
-                          {params.children}
-                        </ul>
-                      </li>
-                    );
-                  }}
-                  renderOption={(props, id) => {
-                    const { key, ...optionProps } = props as typeof props & { key?: React.Key };
-                    return (
-                      <Box component="li" key={key} {...optionProps}>
-                        {TIMER_BY_ID[id]?.name ?? id}
-                      </Box>
-                    );
-                  }}
-                  renderInput={(params) => {
-                    const selected = form.timer ? TIMER_BY_ID[form.timer] : undefined;
-                    const Icon = selected ? TIMER_CATEGORY_ICON[selected.category] : null;
-                    return (
-                      <TextField
-                        {...params}
-                        autoComplete="timer"
-                        required
-                        slotProps={{
-                          ...params.slotProps,
-                          input: {
-                            ...params.slotProps.input,
-                            startAdornment: (
-                              <>
-                                {Icon && <Icon fontSize="small" sx={{ color: ACCENT_PRIMARY, ml: "6px", mr: "8px" }} />}
-                                {params.slotProps.input.startAdornment}
-                              </>
-                            ),
-                          },
+                  },
+                }}
+                renderGroup={(params) => {
+                  const Icon = TIMER_CATEGORY_ICON[params.group as TimerCategory];
+                  return (
+                    <li key={params.key}>
+                      <Box
+                        className="MuiAutocomplete-groupLabel"
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          px: "16px",
+                          py: "8px",
+                          position: "sticky",
+                          top: "-8px",
                         }}
-                      />
-                    );
-                  }}
-                />
-              </Box>
-            </Stack>
-            <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
-              <Typography
-                variant="body2"
-                sx={{ fontWeight: 600, color: TEXT_PRIMARY, width: "90px", marginRight: "8px", marginTop: "10px" }}
-              >
-                Opponent:
-              </Typography>
-              <Box>
-                {opponentType === OpponentType.HUMAN ? (
-                  <Stack direction="column" sx={{ gap: "4px" }}>
-                    {/* 26 of the 28 lines this replaces were re-implementing
+                      >
+                        {Icon && <Icon fontSize="small" sx={{ color: ACCENT_PRIMARY }} />}
+                        {params.group}
+                      </Box>
+                      <ul className="MuiAutocomplete-groupUl" style={{ padding: 0, margin: 0 }}>
+                        {params.children}
+                      </ul>
+                    </li>
+                  );
+                }}
+                renderOption={(props, id) => {
+                  const { key, ...optionProps } = props as typeof props & { key?: React.Key };
+                  return (
+                    <Box component="li" key={key} {...optionProps}>
+                      {TIMER_BY_ID[id]?.name ?? id}
+                    </Box>
+                  );
+                }}
+                renderInput={(params) => {
+                  const selected = form.timer ? TIMER_BY_ID[form.timer] : undefined;
+                  const Icon = selected ? TIMER_CATEGORY_ICON[selected.category] : null;
+                  return (
+                    <TextField
+                      {...params}
+                      autoComplete="timer"
+                      required
+                      slotProps={{
+                        ...params.slotProps,
+                        input: {
+                          ...params.slotProps.input,
+                          startAdornment: (
+                            <>
+                              {Icon && <Icon fontSize="small" sx={{ color: ACCENT_PRIMARY, ml: "6px", mr: "8px" }} />}
+                              {params.slotProps.input.startAdornment}
+                            </>
+                          ),
+                        },
+                      }}
+                    />
+                  );
+                }}
+              />
+            </Box>
+          </Stack>
+          <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start" }}>
+            <Typography
+              variant="body2"
+              sx={{ fontWeight: 600, color: TEXT_PRIMARY, width: "90px", marginRight: "8px", marginTop: "10px" }}
+            >
+              Opponent:
+            </Typography>
+            <Box>
+              {opponentType === OpponentType.HUMAN ? (
+                <Stack direction="column" sx={{ gap: "4px" }}>
+                  {/* 26 of the 28 lines this replaces were re-implementing
                         the grouped border-radius that MUI already does. The
                         rest set a sheen and a translucent unselected fill that
                         no other toggle in the app had. */}
-                    <GameToggle
-                      aria-label="Opponent"
-                      options={OPPONENT_OPTIONS}
-                      value={form.opponentSubType}
-                      onChange={(v) => setForm({ ...form, opponentSubType: v })}
+                  <GameToggle
+                    aria-label="Opponent"
+                    options={OPPONENT_OPTIONS}
+                    value={form.opponentSubType}
+                    onChange={(v) => setForm({ ...form, opponentSubType: v })}
+                    disabled={presetFriend != null}
+                  />
+                  {form.opponentSubType === "friend" && (
+                    <Autocomplete
+                      options={friends}
+                      getOptionLabel={(option) => option.username}
+                      isOptionEqualToValue={(option, value) => option.username === value.username}
+                      // Offline friends can't be challenged (the service rejects it), so
+                      // they're shown but not selectable. Only gate once presence loads.
+                      getOptionDisabled={(option) => onlineFriends != null && !onlineFriends.has(option.username)}
+                      value={friends.find((f) => f.username === form.friendId) ?? null}
+                      onChange={(_event, value) => setForm((prev) => ({ ...prev, friendId: value?.username ?? "" }))}
                       disabled={presetFriend != null}
+                      fullWidth
+                      sx={{
+                        marginTop: "10px",
+                        "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
+                        "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
+                      }}
+                      slotProps={{
+                        paper: {
+                          sx: {
+                            bgcolor: SURFACE_800,
+                            color: TEXT_PRIMARY,
+                            border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
+                          },
+                        },
+                        listbox: {
+                          sx: {
+                            "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
+                            "& .MuiAutocomplete-option[aria-selected='true']": {
+                              backgroundColor: "rgba(201, 162, 39, 0.20)",
+                            },
+                            "& .MuiAutocomplete-option.Mui-focused": {
+                              backgroundColor: "rgba(201, 162, 39, 0.15)",
+                            },
+                          },
+                        },
+                      }}
+                      renderOption={(props, option) => {
+                        const { key, ...optionProps } = props as typeof props & { key?: React.Key };
+                        const online = onlineFriends ? onlineFriends.has(option.username) : undefined;
+                        const offline = online === false;
+                        return (
+                          <Box
+                            component="li"
+                            key={key}
+                            {...optionProps}
+                            sx={{ display: "flex", alignItems: "center", gap: "10px", opacity: offline ? 0.5 : 1 }}
+                          >
+                            <PlayerAvatar
+                              username={option.username}
+                              avatarKey={option.avatarKey}
+                              size={24}
+                              online={online}
+                              rim
+                            />
+                            <Typography variant="body2" sx={{ color: TEXT_PRIMARY }}>
+                              {option.username}
+                            </Typography>
+                            {offline && (
+                              <Typography variant="caption" sx={{ color: TEXT_MUTED, ml: "auto" }}>
+                                offline
+                              </Typography>
+                            )}
+                          </Box>
+                        );
+                      }}
+                      renderInput={(params) => {
+                        const selected = friends.find((f) => f.username === form.friendId);
+                        return (
+                          <TextField
+                            {...params}
+                            label="Friend"
+                            autoComplete="friend-name"
+                            required
+                            slotProps={{
+                              ...params.slotProps,
+                              input: {
+                                ...params.slotProps.input,
+                                startAdornment: (
+                                  <>
+                                    {selected && (
+                                      <Box sx={{ display: "flex", ml: "6px", mr: "4px" }}>
+                                        <PlayerAvatar
+                                          username={selected.username}
+                                          avatarKey={selected.avatarKey}
+                                          size={22}
+                                          rim
+                                        />
+                                      </Box>
+                                    )}
+                                    {params.slotProps.input.startAdornment}
+                                  </>
+                                ),
+                              },
+                            }}
+                          />
+                        );
+                      }}
                     />
-                    {form.opponentSubType === "friend" && (
-                      <Autocomplete
-                        options={friends}
-                        getOptionLabel={(option) => option.username}
-                        isOptionEqualToValue={(option, value) => option.username === value.username}
-                        // Offline friends can't be challenged (the service rejects it), so
-                        // they're shown but not selectable. Only gate once presence loads.
-                        getOptionDisabled={(option) => onlineFriends != null && !onlineFriends.has(option.username)}
-                        value={friends.find((f) => f.username === form.friendId) ?? null}
-                        onChange={(_event, value) => setForm((prev) => ({ ...prev, friendId: value?.username ?? "" }))}
-                        disabled={presetFriend != null}
+                  )}
+                  {form.opponentSubType === "random" && (
+                    <Stack direction="row" sx={{ gap: "4px", marginTop: "0px", alignItems: "center" }}>
+                      <TextField
+                        select
+                        label="Rating From"
+                        // Display the label, but store the mapped numeric value in the form.
+                        value={matchRatingFromLabel(form.matchRatingFrom)}
+                        onChange={(event) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            matchRatingFrom: matchRatingFromOptions[event.target.value],
+                          }))
+                        }
                         fullWidth
                         sx={{
                           marginTop: "10px",
-                          "& .MuiAutocomplete-clearIndicator": { color: TEXT_MUTED },
-                          "& .MuiAutocomplete-popupIndicator": { color: TEXT_MUTED },
+                          "& .MuiOutlinedInput-root": { height: "40px" },
+                          "& .MuiSelect-select": { display: "flex", alignItems: "center", py: 0 },
                         }}
                         slotProps={{
-                          paper: {
-                            sx: {
-                              bgcolor: SURFACE_800,
-                              color: TEXT_PRIMARY,
-                              border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
-                            },
-                          },
-                          listbox: {
-                            sx: {
-                              "& .MuiAutocomplete-option": { fontSize: "0.9rem" },
-                              "& .MuiAutocomplete-option[aria-selected='true']": {
-                                backgroundColor: "rgba(201, 162, 39, 0.20)",
-                              },
-                              "& .MuiAutocomplete-option.Mui-focused": {
-                                backgroundColor: "rgba(201, 162, 39, 0.15)",
-                              },
-                            },
-                          },
+                          select: {},
                         }}
-                        renderOption={(props, option) => {
-                          const { key, ...optionProps } = props as typeof props & { key?: React.Key };
-                          const online = onlineFriends ? onlineFriends.has(option.username) : undefined;
-                          const offline = online === false;
-                          return (
-                            <Box
-                              component="li"
-                              key={key}
-                              {...optionProps}
-                              sx={{ display: "flex", alignItems: "center", gap: "10px", opacity: offline ? 0.5 : 1 }}
-                            >
-                              <PlayerAvatar
-                                username={option.username}
-                                avatarKey={option.avatarKey}
-                                size={24}
-                                online={online}
-                                rim
-                              />
-                              <Typography variant="body2" sx={{ color: TEXT_PRIMARY }}>
-                                {option.username}
-                              </Typography>
-                              {offline && (
-                                <Typography variant="caption" sx={{ color: TEXT_MUTED, ml: "auto" }}>
-                                  offline
-                                </Typography>
-                              )}
-                            </Box>
-                          );
+                      >
+                        {Object.keys(matchRatingFromOptions).map((label) => (
+                          <MenuItem key={label} value={label}>
+                            {label}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      to
+                      <TextField
+                        select
+                        label="Rating To"
+                        // Display the label, but store the mapped numeric value in the form.
+                        value={matchRatingToLabel(form.matchRatingTo)}
+                        onChange={(event) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            matchRatingTo: matchRatingToOptions[event.target.value] ?? 100,
+                          }))
+                        }
+                        fullWidth
+                        sx={{
+                          marginTop: "10px",
+                          "& .MuiOutlinedInput-root": { height: "40px" },
+                          "& .MuiSelect-select": { display: "flex", alignItems: "center", py: 0 },
                         }}
-                        renderInput={(params) => {
-                          const selected = friends.find((f) => f.username === form.friendId);
-                          return (
-                            <TextField
-                              {...params}
-                              label="Friend"
-                              autoComplete="friend-name"
-                              required
-                              slotProps={{
-                                ...params.slotProps,
-                                input: {
-                                  ...params.slotProps.input,
-                                  startAdornment: (
-                                    <>
-                                      {selected && (
-                                        <Box sx={{ display: "flex", ml: "6px", mr: "4px" }}>
-                                          <PlayerAvatar
-                                            username={selected.username}
-                                            avatarKey={selected.avatarKey}
-                                            size={22}
-                                            rim
-                                          />
-                                        </Box>
-                                      )}
-                                      {params.slotProps.input.startAdornment}
-                                    </>
-                                  ),
-                                },
-                              }}
-                            />
-                          );
+                        slotProps={{
+                          select: {},
                         }}
-                      />
-                    )}
-                    {form.opponentSubType === "random" && (
-                      <Stack direction="row" sx={{ gap: "4px", marginTop: "0px", alignItems: "center" }}>
-                        <TextField
-                          select
-                          label="Rating From"
-                          // Display the label, but store the mapped numeric value in the form.
-                          value={matchRatingFromLabel(form.matchRatingFrom)}
-                          onChange={(event) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              matchRatingFrom: matchRatingFromOptions[event.target.value],
-                            }))
-                          }
-                          fullWidth
-                          sx={{
-                            marginTop: "10px",
-                            "& .MuiOutlinedInput-root": { height: "40px" },
-                            "& .MuiSelect-select": { display: "flex", alignItems: "center", py: 0 },
-                          }}
-                          slotProps={{
-                            select: {},
-                          }}
-                        >
-                          {Object.keys(matchRatingFromOptions).map((label) => (
-                            <MenuItem key={label} value={label}>
-                              {label}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                        to
-                        <TextField
-                          select
-                          label="Rating To"
-                          // Display the label, but store the mapped numeric value in the form.
-                          value={matchRatingToLabel(form.matchRatingTo)}
-                          onChange={(event) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              matchRatingTo: matchRatingToOptions[event.target.value] ?? 100,
-                            }))
-                          }
-                          fullWidth
-                          sx={{
-                            marginTop: "10px",
-                            "& .MuiOutlinedInput-root": { height: "40px" },
-                            "& .MuiSelect-select": { display: "flex", alignItems: "center", py: 0 },
-                          }}
-                          slotProps={{
-                            select: {},
-                          }}
-                        >
-                          {Object.keys(matchRatingToOptions).map((label) => (
-                            <MenuItem key={label} value={label}>
-                              {label}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                      </Stack>
-                    )}
-                    {/* marginTop is layout; the colours come from the theme. */}
-                    {randomUnavailable && (
-                      <Alert severity="warning" sx={{ marginTop: "10px" }}>
-                        Random matchmaking not yet available
-                      </Alert>
-                    )}
-                  </Stack>
-                ) : (
-                  <Typography variant="body2" sx={{ color: TEXT_PRIMARY }}>
-                    Bot
-                  </Typography>
-                )}
-              </Box>
-            </Stack>
+                      >
+                        {Object.keys(matchRatingToOptions).map((label) => (
+                          <MenuItem key={label} value={label}>
+                            {label}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </Stack>
+                  )}
+                  {/* marginTop is layout; the colours come from the theme. */}
+                  {randomUnavailable && (
+                    <Alert severity="warning" sx={{ marginTop: "10px" }}>
+                      Random matchmaking not yet available
+                    </Alert>
+                  )}
+                </Stack>
+              ) : (
+                <BotSelect
+                  bots={bots ?? []}
+                  loading={botsLoading}
+                  value={form.botCode || null}
+                  onChange={(code) => setForm((prev) => ({ ...prev, botCode: code }))}
+                />
+              )}
+            </Box>
+          </Stack>
+          {/* Omitted entirely for a bot rather than shown disabled: bot games
+                are never rated, and a control that can only hold one value is
+                just a row of dead space in an already tall dialog. The form still
+                carries rated=false, so "Play As" below keeps rendering. */}
+          {!isBotGame && (
             <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start", marginTop: "-10px" }}>
               <Typography
                 variant="body2"
@@ -629,9 +671,9 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                 Rated:
               </Typography>
               {/* "Rated:" to the left is the field caption; this label names
-                  the VALUE, so it changes with the state rather than repeating
-                  the caption. A boolean with two real names reads better than a
-                  switch you have to infer the meaning of. */}
+                    the VALUE, so it changes with the state rather than repeating
+                    the caption. A boolean with two real names reads better than a
+                    switch you have to infer the meaning of. */}
               <Box sx={{ minWidth: "250px" }}>
                 <GameCheck
                   checked={form.rated}
@@ -640,22 +682,23 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                 />
               </Box>
             </Stack>
-            {!form.rated && (
-              <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start", marginTop: "-10px" }}>
-                <Typography
-                  variant="body2"
-                  sx={{
-                    fontWeight: 600,
-                    color: TEXT_PRIMARY,
-                    width: "90px",
-                    marginRight: "8px",
-                    marginTop: "10px",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  Play As:
-                </Typography>
-                {/* Was three 40px colour squares with a gilt selection ring.
+          )}
+          {!form.rated && (
+            <Stack direction="row" sx={{ gap: "4px", alignItems: "flex-start", marginTop: "0px" }}>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 600,
+                  color: TEXT_PRIMARY,
+                  width: "90px",
+                  marginRight: "8px",
+                  marginTop: "10px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Play As:
+              </Typography>
+              {/* Was three 40px colour squares with a gilt selection ring.
                     Icon-only keeps that: the rook IS the answer, so a word
                     beside it only repeats what the piece already says.
 
@@ -668,21 +711,17 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
 
                     The labels are still there for screen readers — see
                     GameToggle's iconOnly. */}
-                <GameToggle
-                  iconOnly
-                  aria-label="Play as"
-                  options={PLAY_AS_OPTIONS}
-                  value={form.playAs}
-                  onChange={(v) => setForm({ ...form, playAs: v as typeof form.playAs })}
-                />
-              </Stack>
-            )}
-            {challengeError && (
-              <Alert severity="error">
-                {challengeError}
-              </Alert>
-            )}
-            {/* NO ICON on the submit, even though the play crest would fit the
+              <GameToggle
+                iconOnly
+                aria-label="Play as"
+                options={PLAY_AS_OPTIONS}
+                value={form.playAs}
+                onChange={(v) => setForm({ ...form, playAs: v as typeof form.playAs })}
+              />
+            </Stack>
+          )}
+          {challengeError && <Alert severity="error">{challengeError}</Alert>}
+          {/* NO ICON on the submit, even though the play crest would fit the
                 label. This dialog already shows it — emblem={PlayEmblem}, 100px,
                 at the top of the same modal. Repeating it at 16px on the button
                 would be the same symbol twice in one view, and the small one
@@ -691,11 +730,11 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
 
                 Centred, matching the crest and title above and the other two
                 dialogs in this flow. */}
-            <Stack direction="row" sx={{ gap: "10px", justifyContent: "center", marginTop: "20px" }}>
-              <GameButton variant="secondary" onClick={handleClose} disabled={submitting}>
-                Cancel
-              </GameButton>
-              {/* Three labels through one button: "Start Game" 130px,
+          <Stack direction="row" sx={{ gap: "10px", justifyContent: "center", marginTop: "20px" }}>
+            <GameButton variant="secondary" onClick={handleClose} disabled={submitting}>
+              Cancel
+            </GameButton>
+            {/* Three labels through one button: "Start Game" 130px,
                   "Send Challenge" 169px, "Sending…" 111px. Pinned past the
                   longest so it neither jumps on submit nor resizes when the
                   opponent type changes.
@@ -705,19 +744,25 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                   so two 178px plaques plus the gap would not fit the content
                   area. The primary dominating a natural-width Cancel is the
                   right way to spend that budget. */}
-              <GameButton
-                id="start-game-submit"
-                variant="primary"
-                type="submit"
-                form={DIALOG_FORM_ID}
-                disabled={isFormComplete() === false || submitting || randomUnavailable}
-                sx={{ minWidth: 178 }}
-              >
-                {submitting ? "Sending…" : form.opponentSubType === "friend" ? "Send Challenge" : "Start Game"}
-              </GameButton>
-            </Stack>
+            <GameButton
+              id="start-game-submit"
+              variant="primary"
+              type="submit"
+              form={DIALOG_FORM_ID}
+              disabled={isFormComplete() === false || submitting || randomUnavailable}
+              sx={{ minWidth: 178 }}
+            >
+              {submitting
+                ? isBotGame
+                  ? "Starting…"
+                  : "Sending…"
+                : !isBotGame && form.opponentSubType === "friend"
+                  ? "Send Challenge"
+                  : "Start Game"}
+            </GameButton>
           </Stack>
-        </form>
+        </Stack>
+      </form>
     </GameDialog>
   );
 }

@@ -23,6 +23,9 @@ export interface GameState {
   blackUsername: string;
   whiteAvatarKey: string | null;
   blackAvatarKey: string | null;
+  /** Whether each side is a bot — controls that need a human opponent are dropped. */
+  whiteIsBot: boolean;
+  blackIsBot: boolean;
   whiteTitle: string | null; // XP Title for the game-over crest frame; null while active
   blackTitle: string | null;
   whiteXpAward: XpAward | null; // XP earned from THIS game; null until it settles / if unrated
@@ -46,6 +49,8 @@ export interface GameState {
     | "THREEFOLD_REPETITION"
     | null;
   drawOfferBy: "white" | "black" | null; // side with an outstanding draw offer
+  /** Hint levels revealed so far; past the per-game cap further hints are free. */
+  hintsUsed: number;
   whiteMs: number | null; // remaining ms as of serverNow; null = untimed
   blackMs: number | null;
   serverNow: number; // server epoch ms the clocks were computed at
@@ -54,6 +59,22 @@ export interface GameState {
   placements: string[]; // placement after each ply; [0] = start (for move review)
   moves: WireMove[];
   legalMoves: WireMove[];
+}
+
+/** Mirrors GameHintResponse: an escalating hint in a bot game. */
+export interface GameHint {
+  fromSquare: string; // e.g. "e2"
+  toSquare: string | null; // "e4"; null at level 1, so the move can't be read early
+  level: number; // 1 = piece, 2 = piece + destination
+  hintsUsed: number; // cumulative across the game
+  gemsSpent: number; // 0 when the level was already revealed
+  gemBalance: number;
+}
+
+// POST /api/games/{id}/hint — reveal the next hint level. Bot games only; costs
+// a gem per level, and escalation resets each ply.
+export function hintGame(id: string): Promise<GameHint> {
+  return api.post<GameHint>(`/api/games/${id}/hint`);
 }
 
 export interface SubmitMove {

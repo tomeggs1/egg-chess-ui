@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Box, Tooltip } from "@mui/material";
 import { SmallIcon } from "./SmallIcon";
 import { useGems } from "../hooks/useGems";
-import { ACCENT_BRIGHT, ACCENT_PRIMARY, FONT, FONT_WEIGHT, TEXT_PRIMARY } from "../theme/tokens";
+import { ACCENT_BRIGHT, FONT, FONT_WEIGHT, GILT_RULE, TEXT_PRIMARY } from "../theme/tokens";
 
 /**
  * ACCENT_BRIGHT as bare channels, so an alpha can be composed for the flash glow.
@@ -167,8 +167,7 @@ export function GemBalance({ collapsed = false, onClick }: GemBalanceProps) {
                 left: 0,
                 right: 0,
                 height: "1px",
-                background: `linear-gradient(90deg, transparent 0%, ${ACCENT_PRIMARY} 28%,`
-                  + ` ${ACCENT_BRIGHT} 50%, ${ACCENT_PRIMARY} 72%, transparent 100%)`,
+                background: GILT_RULE,
                 transition: "background 0.25s ease, box-shadow 0.25s ease",
                 // The change flash lives in the rule, because there is no plate to
                 // wash. Deliberately the SAME for an award and a spend — the count's

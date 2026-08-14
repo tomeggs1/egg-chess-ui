@@ -27,7 +27,9 @@ export function useGameChannel(gameId: string | undefined) {
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       onConnect: () => {
-        queryClient.invalidateQueries({ queryKey: gameKeys.detail(gameId) });
+        // Subscribe BEFORE refetching, so nothing broadcast during the refetch's
+        // round trip is missed. The query's structuralSharing then stops the
+        // in-flight refetch from overwriting anything newer that arrives first.
         client.subscribe(`/topic/game/${gameId}`, (message) => {
           try {
             queryClient.setQueryData<GameState>(gameKeys.detail(gameId), JSON.parse(message.body));
@@ -35,6 +37,7 @@ export function useGameChannel(gameId: string | undefined) {
             // Ignore malformed payloads; the reconnect refetch is the safety net.
           }
         });
+        queryClient.invalidateQueries({ queryKey: gameKeys.detail(gameId) });
       },
     });
 

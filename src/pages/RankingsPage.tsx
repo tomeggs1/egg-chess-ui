@@ -16,6 +16,7 @@ import { CountryFlag } from "../components/CountryFlag";
 import { GameToggle } from "../components/GameToggle";
 import { GameButton } from "../components/GameButton";
 import { SmallIcon } from "../components/SmallIcon";
+import { GILT_RULE } from "../theme/tokens";
 import {
   ACCENT_AMBER,
   ACCENT_BRIGHT,
@@ -565,7 +566,7 @@ export default function RankingsPage() {
           "& .MuiTabs-indicator": {
             height: 3,
             // Brightest in the middle, fading out to the edges.
-            background: `linear-gradient(90deg, transparent 0%, ${ACCENT_PRIMARY} 28%, ${ACCENT_BRIGHT} 50%, ${ACCENT_PRIMARY} 72%, transparent 100%)`,
+            background: GILT_RULE,
             // A small caret centred on the bar, pointing up at the active tab.
             "&::after": {
               content: '""',

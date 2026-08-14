@@ -20,6 +20,20 @@ export const HINT_PER_LEVEL = 1;
  */
 export const HINT_CHARGED_LEVELS_PER_PUZZLE = 2;
 
+/**
+ * Charged hint levels per bot game — the same number as the puzzle cap, so one
+ * rule holds everywhere: hinting through any single thing costs at most 2 gems.
+ * A forty-move game with uncapped hints ran to 10-20 gems against a daily income
+ * of about 2. Past the cap hints are free, so the button must stop showing a
+ * price and stop greying out on an empty balance.
+ */
+export const HINT_CHARGED_LEVELS_PER_GAME = 2;
+
+/** Whether the NEXT hint in a bot game will cost gems. */
+export function gameHintWillCharge(hintsUsedThisGame: number): boolean {
+  return hintsUsedThisGame < HINT_CHARGED_LEVELS_PER_GAME;
+}
+
 /** Buying back one missed day of a daily streak. */
 export const STREAK_REPAIR = 30;
 

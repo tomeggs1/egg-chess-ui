@@ -1,5 +1,6 @@
 import { Avatar, Badge, Box, type SxProps, type Theme } from "@mui/material";
 import { AVATAR_PRESETS_BY_KEY, fallbackColor } from "../data/avatars";
+import { botAvatarSrc } from "../data/botAvatars";
 import { ACCENT_BRIGHT, ACCENT_PRIMARY, COLOR_SUCCESS, SURFACE_800, TEXT_MUTED, TEXT_PRIMARY } from "../constants";
 
 interface PlayerAvatarProps {
@@ -30,12 +31,15 @@ interface PlayerAvatarProps {
  * derived deterministically from the name. Optionally overlays a presence dot.
  */
 export function PlayerAvatar({ username, avatarKey, size = 40, title, rim, online, sx }: PlayerAvatarProps) {
+  // Two catalogs behind one opaque key: the player presets, and bot portraits
+  // (keyed "bot-<code>"). Bots live apart so they can't appear in the picker.
   const preset = avatarKey ? AVATAR_PRESETS_BY_KEY[avatarKey] : undefined;
+  const src = preset?.src ?? (avatarKey ? botAvatarSrc(avatarKey, size) : undefined);
 
-  const face = preset ? (
+  const face = src ? (
     <Avatar
-      src={preset.src}
-      alt={title ?? preset.label}
+      src={src}
+      alt={title ?? preset?.label ?? username}
       title={title ?? username}
       sx={{ width: size, height: size, bgcolor: "transparent", ...sx }}
     />

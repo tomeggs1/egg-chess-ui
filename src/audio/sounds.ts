@@ -104,11 +104,18 @@ function render(ac: AudioContext, out: AudioNode, sound: SoundType) {
       tone(ac, out, { freq: 990, type: "triangle", duration: 0.11, gain: 0.32, delay: 0.08 });
       break;
     case "castle":
-      // Two quick knocks — king and rook.
-      noiseClick(ac, out, { duration: 0.035, gain: 0.5, filterFreq: 2200, q: 0.8 });
-      tone(ac, out, { freq: 170, type: "sine", duration: 0.08, gain: 0.4, sweepTo: 120 });
-      noiseClick(ac, out, { duration: 0.035, gain: 0.45, filterFreq: 2000, q: 0.8, delay: 0.11 });
-      tone(ac, out, { freq: 150, type: "sine", duration: 0.08, gain: 0.38, sweepTo: 110, delay: 0.11 });
+      // ONE knock, not two. It used to fire a second knock 110ms later to stand
+      // for the rook, but castling is a single action the player takes, and the
+      // echo read as the app stuttering rather than as two pieces landing.
+      //
+      // Still needs to be its own sound, though: the old first knock was
+      // identical to `move`, so just dropping the echo would make castling
+      // indistinguishable from any other move. This sits deeper and a little
+      // longer than a move — a heavier, more deliberate placement — while
+      // staying lighter and brighter than a capture, which is the other sound
+      // in this register.
+      noiseClick(ac, out, { duration: 0.045, gain: 0.55, filterFreq: 1900, q: 0.8 });
+      tone(ac, out, { freq: 155, type: "sine", duration: 0.11, gain: 0.45, sweepTo: 100 });
       break;
     case "drawOffer":
       // A question, not an event: two rising notes that end unresolved, so it
