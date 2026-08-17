@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { Box, CircularProgress, Stack, Typography } from "@mui/material";
-import { Board } from "../board/Board";
+import { Board, SLIDE_MS } from "../board/Board";
 import { parsePlacement, reconcilePieceIds, type PlacedPiece } from "../board/fen";
 import { type MoveTarget } from "../board/moves";
 import { PromotionPicker } from "../components/PromotionPicker";
@@ -272,6 +272,11 @@ function LiveGame() {
   // Play a subtle sound when the game advances — for either side's move (so an
   // opponent's move doubles as a "your turn" cue) and once when the game ends.
   // Baselined on the first state we see, so loading into a game is silent.
+  // The move count we were on when we knocked for our own move at commit time, so
+  // the arrival effect can tell that move's sound has already been played. A count
+  // rather than a flag because a rejected move never arrives: the next commit
+  // overwrites it, and a stale value can never match a later move's baseline.
+  const sounded = useRef<number | null>(null);
   const soundBaseline = useRef<{ moves: number; captured: number; over: boolean } | null>(null);
   useEffect(() => {
     if (!state) return;
@@ -281,20 +286,34 @@ function LiveGame() {
     soundBaseline.current = { moves: state.moves.length, captured: capturedTotal, over };
     if (!prev) return; // first state — establish baseline without playing
 
+    // A move arriving here is about to slide across the board, so its sound is
+    // scheduled to land as the piece does rather than as it sets off. Endings that
+    // aren't moves (resignation, timeout, an accepted draw) animate nothing and so
+    // are not held back.
+    const byMove = state.moves.length > prev.moves;
+    const settles = byMove ? SLIDE_MS / 1000 : 0;
+    // Our own move was already knocked at commit time — see `sounded` below.
+    const preSounded = byMove && sounded.current === prev.moves;
+    if (byMove) sounded.current = null;
+
     if (!prev.over && over) {
       // Any ending (checkmate, resignation, timeout, draw, stalemate).
-      play("gameEnd");
+      play("gameEnd", settles);
       // Celebrate a win from the viewer's perspective (not loss/draw/spectator).
       const iWon =
         !!state.winnerUsername &&
         myColor != null &&
         state.winnerUsername === (myColor === "white" ? state.whiteUsername : state.blackUsername);
       if (iWon) setCelebrate(true);
-    } else if (state.moves.length > prev.moves) {
-      if (state.outcome === "CHECK") play("check");
-      else if (capturedTotal > prev.captured) play("capture");
-      else if (isCastle(state, state.moves[state.moves.length - 1])) play("castle");
-      else play("move");
+    } else if (byMove) {
+      // Check is the server's call, so it is announced here even for our own move —
+      // the chime is an annotation on top of the knock we already played, not a
+      // second knock, so the two don't read as a stutter.
+      if (state.outcome === "CHECK") play("check", settles);
+      else if (preSounded) return; // knock already played as the piece was dropped
+      else if (capturedTotal > prev.captured) play("capture", settles);
+      else if (isCastle(state, state.moves[state.moves.length - 1])) play("castle", settles);
+      else play("move", settles);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.moves.length, state?.status, state?.capturedByWhite.length, state?.capturedByBlack.length]);
@@ -362,6 +381,30 @@ function LiveGame() {
     return null;
   }, [state, myColor]);
 
+  /**
+   * Knock for our own move the instant we commit it, rather than waiting for the
+   * server's confirmation to come back. The piece is already where we dropped it by
+   * then (Board pins it there), so a sound tied to the response arrived after the
+   * move visibly finished — late by however long the round trip took, which is both
+   * variable and unbounded.
+   *
+   * Capture and castle are decided from the position we are moving out of; check is
+   * the server's to report and follows separately. A move the server rejects has
+   * simply made a sound for nothing, which is the right trade against making every
+   * accepted move — effectively all of them — feel laggy.
+   */
+  const knockForOwnMove = (from: Square, to: Square) => {
+    if (!state) return;
+    const mover = board.find((p) => p.file === from.file && p.rank === from.rank);
+    const target = board.find((p) => p.file === to.file && p.rank === to.rank);
+    sounded.current = state.moves.length;
+    // A pawn leaving its file onto an empty square is taking en passant.
+    const enPassant = mover?.type === "pawn" && from.file !== to.file && !target;
+    if (target != null || enPassant) play("capture");
+    else if (mover?.type === "king" && Math.abs(to.file - from.file) >= 2) play("castle");
+    else play("move");
+  };
+
   const handleSquareClick = (file: number, rank: number) => {
     if (!state || !isMyTurn || !atLive) return;
 
@@ -378,6 +421,7 @@ function LiveGame() {
           return;
         }
         const only = matches[0];
+        knockForOwnMove(selected, { file, rank });
         submit.mutate({
           fromFile: selected.file,
           fromRank: selected.rank,
@@ -402,6 +446,7 @@ function LiveGame() {
   const choosePromotion = (type: PieceType) => {
     const pp = pendingPromotion;
     if (!pp) return;
+    knockForOwnMove(pp.from, pp.to);
     submit.mutate({
       fromFile: pp.from.file,
       fromRank: pp.from.rank,

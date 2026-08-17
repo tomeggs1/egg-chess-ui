@@ -24,6 +24,12 @@ function audioContext(): AudioContext | null {
   return ctx;
 }
 
+// The audio-clock time the sound currently being rendered starts at; each voice's
+// own `delay` is an offset from this. Module-level rather than threaded through
+// every voice because `render` schedules synchronously — it always finishes before
+// another `playSound` can begin, so there is nothing to interleave with.
+let renderBase = 0;
+
 /** A percussive tone: a quick attack then exponential decay to silence. */
 function tone(
   ac: AudioContext,
@@ -37,7 +43,7 @@ function tone(
     delay?: number;
   },
 ) {
-  const t0 = ac.currentTime + delay;
+  const t0 = renderBase + delay;
   const osc = ac.createOscillator();
   const g = ac.createGain();
   osc.type = type;
@@ -64,7 +70,7 @@ function noiseClick(
     delay?: number;
   },
 ) {
-  const t0 = ac.currentTime + delay;
+  const t0 = renderBase + delay;
   const frames = Math.max(1, Math.floor(ac.sampleRate * duration));
   const buffer = ac.createBuffer(1, frames, ac.sampleRate);
   const data = buffer.getChannelData(0);
@@ -139,8 +145,13 @@ function render(ac: AudioContext, out: AudioNode, sound: SoundType) {
  * Play a board sound. `volume` (0–1) scales the master gain; callers gate on
  * their own mute preference before calling. Safe to call anywhere: it no-ops
  * without Web Audio support and never throws.
+ *
+ * `delay` (seconds) schedules the sound ahead on the audio clock, for lining a
+ * knock up with the end of a piece's slide. Scheduled rather than `setTimeout`ed
+ * so it stays sample-accurate: a timer that fires late under load would smear the
+ * very alignment this exists to get right.
  */
-export function playSound(sound: SoundType, volume = 1) {
+export function playSound(sound: SoundType, volume = 1, delay = 0) {
   const ac = audioContext();
   if (!ac) return;
   // The context may be suspended until a user gesture; resuming is a no-op if
@@ -151,6 +162,7 @@ export function playSound(sound: SoundType, volume = 1) {
     const master = ac.createGain();
     master.gain.value = MASTER_GAIN * Math.max(0, Math.min(1, volume));
     master.connect(ac.destination);
+    renderBase = ac.currentTime + Math.max(0, delay);
     render(ac, master, sound);
   } catch {
     // Ignore audio failures — sound is a non-essential enhancement.

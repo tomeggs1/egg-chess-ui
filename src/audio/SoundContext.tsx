@@ -7,8 +7,9 @@ interface SoundContextValue {
   /** Whether board sounds are enabled. */
   enabled: boolean;
   setEnabled: (on: boolean) => void;
-  /** Play a board sound; a no-op while sounds are disabled. */
-  play: (sound: SoundType) => void;
+  /** Play a board sound; a no-op while sounds are disabled. `delay` (seconds)
+   *  schedules it ahead, to land a knock as a sliding piece settles. */
+  play: (sound: SoundType, delay?: number) => void;
 }
 
 const SoundContext = createContext<SoundContextValue | undefined>(undefined);
@@ -43,8 +44,8 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const play = useCallback(
-    (sound: SoundType) => {
-      if (enabled) playSound(sound);
+    (sound: SoundType, delay = 0) => {
+      if (enabled) playSound(sound, 1, delay);
     },
     [enabled],
   );

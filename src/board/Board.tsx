@@ -141,6 +141,16 @@ const HINT_RING_DARK = "rgba(0,0,0,0.7)";
 const CAPTURE_GLOW_SIZE_PCT = 96;
 const CAPTURE_GLOW = `radial-gradient(circle at 50% 55%, ${COLOR_ERROR}eb 0%, ${COLOR_ERROR}9e 35%, ${COLOR_ERROR}00 60%)`;
 
+/**
+ * How long a piece takes to slide from one square to the next.
+ *
+ * Exported because sound has to agree with it: a knock belongs at the moment the
+ * piece LANDS, so callers that play a move sound on a position update schedule it
+ * this far ahead. At 400ms the knock landed a beat before the piece did and the
+ * move read as sluggish; 200ms still reads as a slide rather than a snap.
+ */
+export const SLIDE_MS = 200;
+
 // Pulsing red glow at the base of a king in check.
 const checkPulse = keyframes`
   0%, 100% { opacity: 0.35; transform: translateX(-50%) scale(0.85); }
@@ -973,7 +983,7 @@ export function Board({
                   // sit above every other piece it passes over. A pinned piece
                   // keeps easing off too: the slide it would otherwise animate
                   // is the origin→destination hop the pin exists to hide.
-                  transition: isDragging || isPinned ? "none" : "left 0.4s ease, top 0.4s ease",
+                  transition: isDragging || isPinned ? "none" : `left ${SLIDE_MS}ms ease, top ${SLIDE_MS}ms ease`,
                   ...(dropShift && { transform: `translate(${dropShift.x * 100}%, ${dropShift.y * 100}%)` }),
                   ...(isDragging && { filter: "drop-shadow(0 10px 10px rgba(0,0,0,0.45))" }),
                   ...((isDragging || holdAtDrop) && { zIndex: 1 }),
