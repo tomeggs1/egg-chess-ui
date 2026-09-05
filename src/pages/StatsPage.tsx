@@ -11,7 +11,7 @@ import { formatVariant, END_REASON_META } from "../components/GameHistoryRow";
 import { TimerCategory } from "../data/types";
 import type { GameStats, GameStatsCount } from "../api/games";
 import type { PuzzlePhaseStats, PuzzleStats, PuzzleThemeStats } from "../api/academy";
-import type { ActivityDay, ActivityStats } from "../api/activity";
+import type { ActivityDay } from "../api/activity";
 import { GILT_RULE } from "../theme/tokens";
 import {
   ACCENT_BRIGHT,
