@@ -43,6 +43,12 @@ export function toGameDefinition(g: GameDefinitionDto, pieceByCode: Map<string, 
   const promotionPieces = g.promotion
     .map((sym) => symbolToCode.get(sym))
     .filter((c): c is string => Boolean(c)) as PieceType[];
+  // Roster-scoped, not on the shared PieceDefinition — see GameDefinition.hpByType's
+  // own doc comment for why.
+  const hpByType: Partial<Record<PieceType, number>> = {};
+  for (const r of g.roster) {
+    if (r.startingHp != null) hpByType[r.pieceCode as PieceType] = r.startingHp;
+  }
 
   return {
     id: g.code, // frontend keys games by their slug ("standard")
@@ -53,6 +59,9 @@ export function toGameDefinition(g: GameDefinitionDto, pieceByCode: Map<string, 
     starting_positions: g.startingPosition,
     castling: g.castling.length ? g.castling : undefined,
     promotionPieces: promotionPieces.length ? promotionPieces : undefined,
+    botsSupported: g.botsSupported,
+    hpByType,
+    hpEnabled: g.hpEnabled,
   };
 }
 

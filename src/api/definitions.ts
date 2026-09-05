@@ -37,6 +37,8 @@ export interface RosterEntryDto {
   pieceId: number;
   pieceCode: string;
   pieceName: string;
+  /** Attacks this piece can make before removal (hit points phase 1); null = unlimited. */
+  startingHp: number | null;
 }
 
 export interface GameDefinitionDto {
@@ -51,6 +53,9 @@ export interface GameDefinitionDto {
   castling: CastlingRuleDto[];
   promotion: string[];
   roster: RosterEntryDto[];
+  /** True when every roster piece has a startingHp (hit points phase 1). */
+  hpEnabled: boolean;
+  botsSupported: boolean;
   builtIn: boolean;
   ownerId: number | null;
   visibility: string;

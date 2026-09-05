@@ -18,6 +18,7 @@ import FlagRounded from "@mui/icons-material/FlagRounded";
 import GridOnRounded from "@mui/icons-material/GridOnRounded";
 import GroupRounded from "@mui/icons-material/GroupRounded";
 import HandshakeRounded from "@mui/icons-material/HandshakeRounded";
+import HeartBrokenRounded from "@mui/icons-material/HeartBrokenRounded";
 import HelpOutlineRounded from "@mui/icons-material/HelpOutlineRounded";
 import History from "@mui/icons-material/History";
 import HourglassEmptyRounded from "@mui/icons-material/HourglassEmptyRounded";
@@ -127,6 +128,7 @@ export const FALLBACK = {
   stalemate: BlockRounded, //               barrier
   "insufficient-material": RemoveCircleOutlineRounded, // scales
   repetition: RepeatRounded, //             clockwise-rotation
+  "king-exhausted": HeartBrokenRounded, //   broken-heart
 
   // Time controls (TIMER_CATEGORY_ICON)
   "time-lightning": BoltRounded, //           lightning-arc

@@ -21,6 +21,11 @@ export interface MoveRecord {
   board: PlacedPiece[];
   /** Side to move AFTER this move. */
   turn: PieceColor;
+  /**
+   * Hit points phase 1: true when this move exhausted the MOVER's own king
+   * (`color` above) — a terminal loss for `color`, distinct from checkmate.
+   */
+  kingExhausted?: boolean;
 }
 
 const FILES = "abcdefgh";

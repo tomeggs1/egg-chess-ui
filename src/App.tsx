@@ -9,6 +9,7 @@ import AccountPage from "./pages/AccountPage";
 import BoardExplorerPage from "./pages/BoardExplorerPage";
 import GamePage from "./pages/GamePage";
 import GameHistoryPage from "./pages/GameHistoryPage";
+import StatsPage from "./pages/StatsPage";
 import RankingsPage from "./pages/RankingsPage";
 import DailyPuzzlePage from "./pages/DailyPuzzlePage";
 import PuzzleAcademyPage from "./pages/PuzzleAcademyPage";
@@ -37,6 +38,7 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="play/history" element={<GameHistoryPage />} />
+          <Route path="play/stats" element={<StatsPage />} />
           <Route path="puzzles/academy" element={<PuzzleAcademyPage />} />
           {/* Before :phase for readability only — React Router ranks a static segment
               above a dynamic one regardless of order, which is what keeps "session"

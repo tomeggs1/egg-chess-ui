@@ -79,7 +79,7 @@ const livePulse = keyframes`
 type EndReason = NonNullable<GameSummary["endReason"]>;
 
 // Human label + icon for each way a game can end.
-const END_REASON_META: Record<EndReason, { label: string; icon: IconComponent }> = {
+export const END_REASON_META: Record<EndReason, { label: string; icon: IconComponent }> = {
   CHECKMATE: { label: "Checkmate", icon: Icons.checkmate },
   RESIGNATION: { label: "Resignation", icon: Icons.resignation },
   TIMEOUT: { label: "Timeout", icon: Icons.timeout },
@@ -87,9 +87,10 @@ const END_REASON_META: Record<EndReason, { label: string; icon: IconComponent }>
   STALEMATE: { label: "Stalemate", icon: Icons.stalemate },
   INSUFFICIENT_MATERIAL: { label: "Insufficient material", icon: Icons["insufficient-material"] },
   THREEFOLD_REPETITION: { label: "Repetition", icon: Icons.repetition },
+  KING_EXHAUSTED: { label: "King exhausted", icon: Icons["king-exhausted"] },
 };
 
-function formatVariant(id: string): string {
+export function formatVariant(id: string): string {
   // "standard" -> "Standard", "some-variant" -> "Some Variant"
   return id
     .split(/[-_\s]+/)

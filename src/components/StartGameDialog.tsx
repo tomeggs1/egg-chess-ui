@@ -39,6 +39,14 @@ interface StartGameDialogProps {
   // When set, the dialog challenges this specific friend: the opponent is fixed
   // to them and the friend selector is locked.
   presetFriend?: PlayerSummary | null;
+  // When set (bot games only), the bot roster opens with this bot already
+  // chosen — e.g. jumping here from a bot's tile elsewhere in the app — rather
+  // than the deliberately-empty default (see the note above isFormComplete).
+  presetBot?: string | null;
+  // When set, the game-type picker opens on this variant instead of the
+  // default "standard" — e.g. a rematch should offer the same variant just
+  // played, not silently fall back to standard.
+  presetGameType?: string | null;
 }
 
 const emptyForm = {
@@ -122,7 +130,14 @@ export const TIMER_CATEGORY_ICON: Record<TimerCategory, IconComponent> = {
   [TimerCategory.LONG]: Icons["time-long"],
 };
 
-export default function StartGameDialog({ open, onClose, opponentType, presetFriend }: StartGameDialogProps) {
+export default function StartGameDialog({
+  open,
+  onClose,
+  opponentType,
+  presetFriend,
+  presetBot,
+  presetGameType,
+}: StartGameDialogProps) {
   const { definitions: games } = useGameCatalog();
   const [form, setForm] = useState(emptyForm);
   const { player } = useAuth();
@@ -135,6 +150,9 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
   // Only fetch the roster when it's actually needed.
   const { data: bots, isLoading: botsLoading } = useBots(open && isBotGame);
   const createBotGame = useCreateBotGame();
+  // Bots can't play every variant (hit points has no bot engine yet); offer only
+  // what's actually playable rather than letting the pick fail server-side.
+  const selectableGames = isBotGame ? games.filter((game) => game.botsSupported) : games;
 
   // The current player's friends, resolved from each accepted friendship.
   const friends: PlayerSummary[] = useMemo(() => {
@@ -142,22 +160,26 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
     return friendships.map((f) => (f.requester.id === player.id ? f.addressee : f.requester));
   }, [friendships, player]);
 
-  // Initialize on open. A preset friend locks the opponent to that friend.
+  // Initialize on open. A preset friend locks the opponent to that friend; a
+  // preset bot pre-selects it in the roster but leaves it changeable.
   useEffect(() => {
     if (!open) return;
     setForm({
       ...(isBotGame ? botForm : emptyForm),
+      gameType: presetGameType ?? (isBotGame ? botForm : emptyForm).gameType,
       opponentSubType: presetFriend ? "friend" : emptyForm.opponentSubType,
       friendId: presetFriend ? presetFriend.username : "",
+      botCode: presetBot ?? "",
     });
     createChallenge.reset();
     createBotGame.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, presetFriend, isBotGame]);
+  }, [open, presetFriend, presetBot, presetGameType, isBotGame]);
 
-  // No bot is preselected on purpose. The opponent field shows a placeholder
-  // until you choose, so picking is a decision you made rather than one made for
-  // you — and Start stays disabled until then, which is the honest state.
+  // Otherwise no bot is preselected, on purpose. The opponent field shows a
+  // placeholder until you choose, so picking is a decision you made rather than
+  // one made for you — and Start stays disabled until then, which is the
+  // honest state.
 
   const isFormComplete = () => {
     if (form.gameType === "" || form.timer === "") return false;
@@ -251,10 +273,10 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
             </Typography>
             <Box sx={{ minWidth: "250px" }}>
               <Autocomplete
-                options={games}
+                options={selectableGames}
                 getOptionLabel={(option) => option.name}
                 isOptionEqualToValue={(option, value) => option.id === value.id}
-                value={games.find((game) => game.id === form.gameType) ?? null}
+                value={selectableGames.find((game) => game.id === form.gameType) ?? null}
                 onChange={(_event, value) => setForm((prev) => ({ ...prev, gameType: value?.id ?? "" }))}
                 fullWidth
                 sx={{
@@ -303,7 +325,7 @@ export default function StartGameDialog({ open, onClose, opponentType, presetFri
                   );
                 }}
                 renderInput={(params) => {
-                  const selected = games.find((game) => game.id === form.gameType);
+                  const selected = selectableGames.find((game) => game.id === form.gameType);
                   return (
                     <TextField
                       {...params}

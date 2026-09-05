@@ -11,6 +11,18 @@ export interface WireMove {
   promotion: string | null; // promoted piece code
 }
 
+/**
+ * One piece's full state (mirrors PieceStateDto on the service). `square` is
+ * algebraic ("e4"). `currentHp` is null for a piece with unlimited attacks
+ * (any non-HP game) — hit points phase 1.
+ */
+export interface PieceStateDto {
+  square: string;
+  code: string;
+  color: "white" | "black";
+  currentHp: number | null;
+}
+
 /** Full live-game state (mirrors GameStateResponse on the service). */
 export interface GameState {
   id: number;
@@ -37,7 +49,9 @@ export interface GameState {
   status: "ACTIVE" | "COMPLETED" | "ABANDONED";
   result: string | null; // "1-0" | "0-1" | "1/2-1/2"
   winnerUsername: string | null;
-  outcome: "ONGOING" | "CHECK" | "CHECKMATE" | "STALEMATE"; // engine view (drives the check glow)
+  // engine view (drives the check glow). KING_EXHAUSTED is hit points only —
+  // the mover's own king ran out of attacks; see hp-ruleset-phase1.
+  outcome: "ONGOING" | "CHECK" | "CHECKMATE" | "STALEMATE" | "KING_EXHAUSTED";
   /** Why a finished game ended; null while active. */
   endReason:
     | "CHECKMATE"
@@ -47,16 +61,23 @@ export interface GameState {
     | "AGREEMENT"
     | "INSUFFICIENT_MATERIAL"
     | "THREEFOLD_REPETITION"
+    | "KING_EXHAUSTED"
     | null;
   drawOfferBy: "white" | "black" | null; // side with an outstanding draw offer
   /** Hint levels revealed so far; past the per-game cap further hints are free. */
   hintsUsed: number;
+  /** Take-backs used so far; any non-zero value means this game can no longer earn 3 stars. */
+  undosUsed: number;
   whiteMs: number | null; // remaining ms as of serverNow; null = untimed
   blackMs: number | null;
   serverNow: number; // server epoch ms the clocks were computed at
   capturedByWhite: string[]; // black piece codes White has captured
   capturedByBlack: string[]; // white piece codes Black has captured
   placements: string[]; // placement after each ply; [0] = start (for move review)
+  /** Every piece's full state in the current position (hit points phase 1). */
+  pieces: PieceStateDto[];
+  /** Every piece's full state after each ply; [0] = start, mirrors `placements`. */
+  pieceHistory: PieceStateDto[][];
   moves: WireMove[];
   legalMoves: WireMove[];
 }
@@ -227,4 +248,74 @@ export function acceptDraw(id: string): Promise<GameState> {
 /** Decline the opponent's outstanding draw offer. */
 export function declineDraw(id: string): Promise<GameState> {
   return api.post<GameState>(`/api/games/${id}/draw/decline`);
+}
+
+/** One (variant, speed) pool's headline numbers (mirrors RatingPoolSummary). */
+export interface GameStatsRatingPool {
+  gameDefinitionId: string;
+  timerCategory: "LIGHTNING" | "QUICK" | "LONG";
+  rating: number;
+  peakRating: number;
+  gamesPlayed: number;
+  /** True when no variant+timer filter was given, so this is the player's most-played pool. */
+  autoSelected: boolean;
+}
+
+/** A generic breakdown row: a key (variant id, timer name, end reason) and its count. */
+export interface GameStatsCount {
+  key: string;
+  count: number;
+}
+
+/** Moves (plies), not clock time — comparable across every timer. */
+export interface GameLengthStats {
+  shortestMoves: number;
+  averageMoves: number;
+  longestMoves: number;
+}
+
+/** One rating snapshot in the trend — the rating after a game, and when that game ended. */
+export interface GameStatsRatingPoint {
+  rating: number;
+  date: string; // ISO-8601 instant
+}
+
+/** The Games tab of the Stats page (mirrors GameStatsResponse). */
+export interface GameStats {
+  /** Null only when the player has no rating pool at all yet. */
+  ratingPool: GameStatsRatingPool | null;
+  /** Chronological rating snapshots in ratingPool's pool, oldest first. Empty if ratingPool is null. */
+  ratingTrend: GameStatsRatingPoint[];
+  wins: number;
+  losses: number;
+  draws: number;
+  byVariant: GameStatsCount[];
+  byTimer: GameStatsCount[];
+  whiteGames: number;
+  blackGames: number;
+  endReasons: GameStatsCount[];
+  /** Null when there are no finished games with move data in the filter. */
+  gameLength: GameLengthStats | null;
+}
+
+export interface GameStatsFilters {
+  variant?: string;
+  timeCategory?: "LIGHTNING" | "QUICK" | "LONG";
+}
+
+/** The Games tab of the Stats page, narrowed by an optional (variant, speed) filter. */
+export function fetchMyGameStats(filters: GameStatsFilters = {}): Promise<GameStats> {
+  const params = new URLSearchParams();
+  if (filters.variant) params.set("variant", filters.variant);
+  if (filters.timeCategory) params.set("timeCategory", filters.timeCategory);
+  const qs = params.toString();
+  return api.get<GameStats>(`/api/games/mine/stats${qs ? `?${qs}` : ""}`);
+}
+
+/**
+ * Take back the player's last move and the bot's reply to it. Bot games only,
+ * and only once it's the player's turn again.
+ */
+export function undoGame(id: string): Promise<GameState> {
+  return api.post<GameState>(`/api/games/${id}/undo`);
 }

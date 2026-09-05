@@ -55,6 +55,25 @@ export function getCurrentPlayer(): Promise<PlayerResponse> {
   return api.get<PlayerResponse>('/api/players/me')
 }
 
+// Mirrors PlayerRatingResponse on the service: one (variant, speed) rating
+// pool. A pool the player has never played is simply absent from the list —
+// there is no placeholder row for it.
+export interface PlayerRatingPool {
+  gameDefinitionId: string
+  timerCategory: 'LIGHTNING' | 'QUICK' | 'LONG'
+  rating: number
+  gamesPlayed: number
+  ratingDeviation: number
+  peakRating: number
+  updatedAt: string
+}
+
+// The authenticated player's per-(variant, speed) ratings — every pool
+// they've actually played, in no particular guaranteed order.
+export function getMyRatings(): Promise<PlayerRatingPool[]> {
+  return api.get<PlayerRatingPool[]>('/api/players/me/ratings')
+}
+
 // Mirrors UpdatePlayerRequest on the service. All fields optional (partial
 // update); `currentPassword` is required by the service only when `password`
 // is provided.

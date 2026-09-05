@@ -84,6 +84,53 @@ export interface AcademyOverview {
 export const fetchAcademyOverview = () => api.get<AcademyOverview>("/api/academy/overview");
 
 // ---------------------------------------------------------------------------
+// Stats page
+
+/** One rating snapshot in the trend — the rating after a solve, and when. */
+export interface PuzzleStatsRatingPoint {
+  rating: number;
+  date: string; // ISO-8601 instant
+}
+
+/** One theme's roll-up at the chosen difficulty. */
+export interface PuzzleThemeStats {
+  themeKey: string;
+  label: string;
+  /** Null when there's no attempted puzzle to compute it from. */
+  accuracyPercent: number | null;
+  sessionsCompleted: number;
+}
+
+/** One Academy phase's roll-up at the chosen difficulty. */
+export interface PuzzlePhaseStats {
+  phase: AcademyPhase;
+  accuracyPercent: number | null;
+  sessionsCompleted: number;
+  /** Only themes with at least one finished session at this difficulty — an untouched theme is simply absent. */
+  themes: PuzzleThemeStats[];
+}
+
+/** The Puzzles tab of the Stats page (mirrors PuzzleStatsResponse). */
+export interface PuzzleStats {
+  rating: number;
+  provisional: boolean;
+  puzzlesRated: number;
+  /** Chronological, merged from daily-puzzle and Academy solves alike. */
+  ratingTrend: PuzzleStatsRatingPoint[];
+  /** The difficulty (1..5) the phases below are for. */
+  difficulty: number;
+  /** True when no difficulty was requested, so the server chose the player's most-played (or Beginner). */
+  difficultyAutoSelected: boolean;
+  /** Always all three phases, even ones with no sessions yet at this difficulty. */
+  phases: PuzzlePhaseStats[];
+}
+
+/** The Puzzles tab of the Stats page. Omit difficulty to get the player's most-played (or Beginner). */
+export function fetchPuzzleStats(difficulty?: number): Promise<PuzzleStats> {
+  return api.get<PuzzleStats>(`/api/academy/stats${difficulty ? `?difficulty=${difficulty}` : ""}`);
+}
+
+// ---------------------------------------------------------------------------
 // Training sessions
 //
 // Shapes mirror the server's AcademySession/Puzzle/ReportCard/MoveResult records

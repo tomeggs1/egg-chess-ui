@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { Board, SLIDE_MS } from "../board/Board";
 import { parsePlacement, reconcilePieceIds, type PlacedPiece } from "../board/fen";
+import { maxHpByType, withHp, exhaustedPieces, lastMoveExhaustion } from "../board/hp";
 import { type MoveTarget } from "../board/moves";
 import { PromotionPicker } from "../components/PromotionPicker";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -29,6 +30,7 @@ import {
   useOfferDraw,
   useResign,
   useSubmitMove,
+  useUndo,
 } from "../hooks/useGame";
 import { useGameChannel } from "../hooks/useGameChannel";
 import { useRematchBotGame } from "../hooks/useBots";
@@ -94,7 +96,9 @@ function scrollResult(state: import("../api/games").GameState): { headline: stri
           ? "TIME OUT"
           : state.endReason === "CHECKMATE" || state.outcome === "CHECKMATE"
             ? "CHECKMATE!"
-            : "VICTORY";
+            : state.endReason === "KING_EXHAUSTED"
+              ? "KING EXHAUSTED!"
+              : "VICTORY";
     return { headline, sub: winner };
   }
   if (r === "1/2-1/2") {
@@ -154,6 +158,7 @@ function LiveGame() {
   const offerDraw = useOfferDraw(id);
   const acceptDraw = useAcceptDraw(id);
   const declineDraw = useDeclineDraw(id);
+  const undo = useUndo(id);
   const { play } = useSound();
 
   const [selected, setSelected] = useState<Square | null>(null);
@@ -185,13 +190,66 @@ function LiveGame() {
   // previous-position baseline is stored in a ref updated after commit.
   const prevPieces = useRef<PlacedPiece[]>([]);
   const idCounter = useRef(0);
+  // Hit points phase 1: each type's starting HP, derived once from the game's
+  // own start position rather than threaded through the catalog — see
+  // maxHpByType's own doc comment.
+  const maxByType = useMemo(() => maxHpByType(state?.pieceHistory), [state?.pieceHistory]);
+  // Per-piece HP for whichever ply is displayed (live or under review),
+  // mirroring how displayedPlacement itself is picked.
+  const displayedPieceStates = !state
+    ? undefined
+    : atLive
+      ? state.pieces
+      : (state.pieceHistory?.[viewedPly + 1] ?? state.pieces);
+  // The piece the LATEST move exhausted (Option A self-removal), held on the
+  // board for its removal effect's duration before actually disappearing.
+  // Live only — reviewing history shouldn't replay it on every step back.
+  const [dyingPiece, setDyingPiece] = useState<PlacedPiece | null>(null);
+  const dyingTimeout = useRef<number | null>(null);
+  useEffect(() => {
+    if (dyingTimeout.current != null) {
+      window.clearTimeout(dyingTimeout.current);
+      dyingTimeout.current = null;
+    }
+    if (!atLive) {
+      setDyingPiece(null);
+      return;
+    }
+    const exhaustion = lastMoveExhaustion(state?.moves, state?.pieceHistory);
+    if (!exhaustion) {
+      setDyingPiece(null);
+      return;
+    }
+    setDyingPiece({
+      id: `dying${state?.moves.length}`,
+      file: exhaustion.file,
+      rank: exhaustion.rank,
+      color: exhaustion.color,
+      type: exhaustion.code as PieceType,
+      currentHp: exhaustion.hpBeforeRemoval,
+      maxHp: maxByType[exhaustion.code as PieceType],
+      dying: true,
+    });
+    // Comfortably longer than the effect's own animation (~0.7s).
+    dyingTimeout.current = window.setTimeout(() => setDyingPiece(null), 900);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.moves.length, atLive]);
   const board = useMemo(() => {
     const parsed = displayedPlacement ? parsePlacement(displayedPlacement) : [];
-    return reconcilePieceIds(prevPieces.current, parsed, () => `lg${idCounter.current++}`);
-  }, [displayedPlacement]);
+    const reconciled = reconcilePieceIds(prevPieces.current, parsed, () => `lg${idCounter.current++}`);
+    const withHpApplied = withHp(reconciled, displayedPieceStates, maxByType);
+    return dyingPiece ? [...withHpApplied, dyingPiece] : withHpApplied;
+  }, [displayedPlacement, displayedPieceStates, maxByType, dyingPiece]);
   useEffect(() => {
     prevPieces.current = board;
   }, [board]);
+  // Pieces lost to their own HP exhaustion, over the whole game so far (not
+  // scoped to viewedPly — capturedByWhite/Black aren't either). Locked decision:
+  // shown the same as captures, in the opponent's tray, for now.
+  const exhausted = useMemo(
+    () => exhaustedPieces(state?.moves, state?.pieceHistory),
+    [state?.moves, state?.pieceHistory],
+  );
 
   // A hint belongs to one position; the moment the game moves on it is stale.
   useEffect(() => {
@@ -494,8 +552,13 @@ function LiveGame() {
   // quiet "+XP" line survives any later refetch of the finished game.
   const xpAwardFor = (c: PieceColor) => (c === "white" ? settleXp?.white ?? null : settleXp?.black ?? null);
   const clockMsFor = (c: PieceColor) => (c === "white" ? state.whiteMs : state.blackMs);
-  // Pieces a player has captured (their opponent's, so rendered in the opposite color).
-  const capturedFor = (c: PieceColor) => (c === "white" ? state.capturedByWhite : state.capturedByBlack);
+  // Pieces a player has captured (their opponent's, so rendered in the opposite
+  // color) — plus, for now, the opponent's own pieces lost to HP exhaustion,
+  // shown the same way (see exhausted's own doc comment).
+  const capturedFor = (c: PieceColor) =>
+    c === "white"
+      ? [...state.capturedByWhite, ...exhausted.black]
+      : [...state.capturedByBlack, ...exhausted.white];
   // Net material for a side: value of its captures minus the opponent's. Positive
   // means that side is up; only the leading side shows a "+N" badge.
   const advantageFor = (c: PieceColor) =>
@@ -622,6 +685,12 @@ function LiveGame() {
               onAcceptDraw={() => acceptDraw.mutate()}
               onDeclineDraw={() => declineDraw.mutate()}
               onResign={() => setResignOpen(true)}
+              onUndo={() => undo.mutate()}
+              undoPending={undo.isPending}
+              // Mirrors the server's own gate (LiveGameService.undo): only once
+              // it's my turn again, and only after the bot has actually replied
+              // to something — the bot's own opening move alone isn't undoable.
+              undoDisabled={!isMyTurn || state.moves.length < 2}
             />
           )}
           {over && (
@@ -664,7 +733,10 @@ function LiveGame() {
                         letterSpacing: "0.04em",
                         lineHeight: 1.05,
                         color: "#4a3113",
-                        fontSize: "1.5rem",
+                        // Long headlines ("KING EXHAUSTED!") get a smaller size so
+                        // they wrap/fit within the scroll's fixed proclamation band
+                        // instead of overflowing it — short ones are unaffected.
+                        fontSize: headline.length > 11 ? "1.15rem" : "1.5rem",
                         textShadow: "0 1px 0 rgba(255,255,255,0.35)",
                       }}
                     >
@@ -840,6 +912,7 @@ function LiveGame() {
         onClose={() => setRematchOpen(false)}
         opponentType={OpponentType.HUMAN}
         presetFriend={opponent}
+        presetGameType={state.gameDefinitionId}
       />
     </section>
   );
@@ -908,7 +981,7 @@ function PlayerRow({
       {/* Right: captured pieces pinned next to the mock timer. */}
       <Stack direction="row" sx={{ alignItems: "center", gap: 2, flexShrink: 0 }}>
         <CapturedStrip codes={captured} advantage={advantage} color={color === "white" ? "black" : "white"} />
-        <Clock ms={clockMs} running={clockRunning} color={color} active={toMove} />
+        {clockMs !== null && <Clock ms={clockMs} running={clockRunning} color={color} active={toMove} />}
       </Stack>
     </Stack>
   );
@@ -979,7 +1052,8 @@ function formatClock(ms: number): string {
 
 /**
  * A player's clock. `ms` is the remaining time as of the last server state;
- * when `running` it ticks down locally from receipt. Null ms = untimed (∞).
+ * when `running` it ticks down locally from receipt. Untimed games don't render
+ * this at all (see the `clockMs !== null` guard at the call site).
  */
 function Clock({
   ms,
@@ -987,17 +1061,17 @@ function Clock({
   color,
   active,
 }: {
-  ms: number | null;
+  ms: number;
   running: boolean;
   color: PieceColor;
   active: boolean;
 }) {
   const isWhite = color === "white";
-  const [display, setDisplay] = useState<number | null>(ms);
+  const [display, setDisplay] = useState(ms);
 
   useEffect(() => {
     setDisplay(ms);
-    if (!running || ms == null) return;
+    if (!running) return;
     const start = performance.now();
     const from = ms;
     const id = setInterval(() => setDisplay(Math.max(0, from - (performance.now() - start))), 100);
@@ -1026,7 +1100,7 @@ function Clock({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {display == null ? "∞" : formatClock(display)}
+        {formatClock(display)}
       </Typography>
     </Box>
   );
@@ -1053,6 +1127,9 @@ function GameControls({
   onAcceptDraw,
   onDeclineDraw,
   onResign,
+  onUndo,
+  undoPending,
+  undoDisabled,
 }: {
   versusBot: boolean;
   onHint: () => void;
@@ -1066,6 +1143,9 @@ function GameControls({
   onAcceptDraw: () => void;
   onDeclineDraw: () => void;
   onResign: () => void;
+  onUndo: () => void;
+  undoPending: boolean;
+  undoDisabled: boolean;
 }) {
   // Sound is the one channel that costs no gaze, which is the whole problem
   // here — the player is looking at the board, not at this panel.
@@ -1168,6 +1248,21 @@ function GameControls({
           {drawOfferedByMe ? "Draw offered" : "Offer draw"}
         </GameButton>
       )}
+      {/* Only against a bot, and only once it's my turn again — see the
+          server's own gate in LiveGameService.undo. A human opponent has
+          nothing analogous: taking back a move against a person needs their
+          agreement, which is a different feature from this one. */}
+      {versusBot && (
+        <GameButton
+          id="undo"
+          variant="secondary"
+          onClick={onUndo}
+          disabled={undoDisabled || undoPending}
+          sx={{ flex: 1 }}
+        >
+          {undoPending ? "…" : "Undo"}
+        </GameButton>
+      )}
       {/* Danger tints the label only, and it is secondary because it has to be:
           no red clears AA on the gilt fill. The real guard is the confirmation
           this opens, where Cancel holds the primary. */}
@@ -1200,6 +1295,8 @@ function endReasonDetail(
       return "by insufficient material";
     case "THREEFOLD_REPETITION":
       return "by threefold repetition";
+    case "KING_EXHAUSTED":
+      return "by king exhaustion";
     default:
       return outcome === "CHECKMATE" ? "by checkmate" : null;
   }

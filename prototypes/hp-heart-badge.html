@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HP Chess · segmented heart badge</title>
+<style>
+  @property --spin {
+    syntax: "<angle>";
+    inherits: true;
+    initial-value: 0deg;
+  }
+  @keyframes gold-spin {
+    from { --spin: 0deg; }
+    to   { --spin: 360deg; }
+  }
+
+  :root {
+    /* palette (theme/tokens.ts) */
+    --accent-primary: #c9a227;
+    --accent-bright:  #e0bf6a;
+    --text-primary:   #f2e9d8;
+    --text-secondary: #c3b39a;
+    --text-muted:     #9a8b74;
+    --hp-fill: #d00100;
+    --hp-text: #f4433c;
+
+    /* stone frame (Board.tsx STONE_FRAME_BG) */
+    --stone: linear-gradient(150deg, #6f665a 0%, #554d43 52%, #3f3830 100%);
+
+    /* dialog-frame art, LOCKED at scale 0.5 (see board-frame-inlay.html) */
+    --dsc: .5;
+    --dt: calc(29px * var(--dsc));
+    --lap: calc(14px * var(--dsc));
+    --c-tl-w: calc(53px * var(--dsc));  --c-tl-h: calc(63px * var(--dsc));
+    --c-tr-w: calc(49px * var(--dsc));  --c-tr-h: calc(68px * var(--dsc));
+    --c-bl-w: calc(52px * var(--dsc));  --c-bl-h: calc(56px * var(--dsc));
+    --c-br-w: calc(50px * var(--dsc));  --c-br-h: calc(53px * var(--dsc));
+    --nudge-r: 1px;
+    --inlay: 2px;
+    --black: 1px;
+    --pad: calc(var(--dt) + var(--black) + var(--inlay));
+    --g1: #7d5a1e; --g2: #d2a84c; --g3: #8a6323; --g4: #d6ad54;
+    --g-angle: 135deg;
+    --spin: 0deg;
+
+    /* parchment-bronze squares (boardThemes.ts PARCHMENT_SQUARE) */
+    --sq-light: linear-gradient(135deg, #e8dab9 0%, #ddcda6 55%, #cfbd93 100%);
+    --sq-dark:  linear-gradient(135deg, #ab8d64 0%, #9d7f57 55%, #8b6e49 100%);
+
+    --size: 700px;
+    --sq: calc(var(--size) / 8);
+
+    /* badge tunables, driven by the controls */
+    --badge-pct: 34%;
+    --badge-stroke: 2px;
+    --divider-w: 2deg;
+    --empty-fill: rgba(0,0,0,.32);
+    --empty-mode: 0; /* 0 = hollow (see through to square), 1 = dim fill */
+
+    color-scheme: dark;
+    font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+    color: var(--text-primary);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: radial-gradient(1300px 700px at 50% -10%, #2f2a22 0%, #1a1713 62%);
+    min-height: 100vh; padding: 26px 20px 80px;
+  }
+  header { text-align: center; margin-bottom: 6px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
+  header p { margin: 6px auto 0; max-width: 720px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+
+  .layout { display: flex; gap: 34px; flex-wrap: wrap; justify-content: center; align-items: flex-start; margin-top: 28px; }
+
+  /* ── controls ─────────────────────────────────────────────────────── */
+  .panel {
+    width: 300px; flex: 0 0 300px;
+    background: rgba(0,0,0,.28); border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(224,191,106,.22);
+    padding: 16px 18px;
+  }
+  .panel h3 {
+    margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--accent-bright);
+  }
+  .panel h3:not(:first-child) { margin-top: 22px; }
+  .ctl { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text-secondary); margin: 9px 0; }
+  .ctl label { flex: 1; cursor: pointer; }
+  .ctl input[type=range] { width: 120px; accent-color: var(--hp-fill); }
+  .ctl output { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+  .ctl select { background: #26221c; color: var(--text-primary); border: 1px solid rgba(224,191,106,.3); border-radius: 5px; padding: 3px 6px; font-size: 12px; }
+  .ctl input[type=checkbox] { accent-color: var(--hp-fill); }
+  .ctl input[type=color] { width: 28px; height: 22px; padding: 0; border: 0; background: none; }
+  .buttons { display: flex; gap: 8px; margin-top: 12px; }
+  button.reset {
+    flex: 1; font: inherit; font-size: 12px; cursor: pointer; padding: 7px 10px;
+    border-radius: 6px; border: 1px solid rgba(224,191,106,.35);
+    background: rgba(224,191,106,.12); color: var(--text-primary);
+  }
+  button.reset:hover { background: rgba(224,191,106,.22); }
+
+  /* ── the frame ─────────────────────────────────────────────────────── */
+  .frame {
+    position: relative;
+    border-radius: 0;
+    background: none;
+    filter: drop-shadow(0 12px 22px rgba(0,0,0,.55));
+    padding: var(--pad);
+  }
+  .frame::before {
+    content: ""; position: absolute; inset: var(--pad); border-radius: inherit; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px; opacity: .08; mix-blend-mode: overlay; z-index: 1;
+  }
+  .dlg { position: absolute; pointer-events: none; background-repeat: no-repeat; background-size: 100% 100%; }
+  .dlg.edge { z-index: 0; }
+  .dlg.corner { z-index: 3; }
+  .dlg.t { top: 0; left: calc(var(--c-tl-w) - var(--lap)); right: calc(var(--c-tr-w) - var(--lap));
+    height: var(--dt); background-image: url("../src/assets/images/dialog-top.webp");
+    background-repeat: repeat-x; background-size: auto 100%; }
+  .dlg.b { bottom: 0; left: calc(var(--c-bl-w) - var(--lap)); right: calc(var(--c-br-w) - var(--lap));
+    height: var(--dt); background-image: url("../src/assets/images/dialog-bottom.webp");
+    background-repeat: repeat-x; background-size: auto 100%; }
+  .dlg.l { left: 0; top: calc(var(--c-tl-h) - var(--lap)); bottom: calc(var(--c-bl-h) - var(--lap));
+    width: var(--dt); background-image: url("../src/assets/images/dialog-left.webp");
+    background-repeat: repeat-y; background-size: 100% auto; }
+  .dlg.r { right: calc(0px - var(--nudge-r)); top: calc(var(--c-tr-h) - var(--lap)); bottom: calc(var(--c-br-h) - var(--lap));
+    width: var(--dt); background-image: url("../src/assets/images/dialog-right.webp");
+    background-repeat: repeat-y; background-size: 100% auto; }
+  .dlg.tl { top: 0; left: 0;     width: var(--c-tl-w); height: var(--c-tl-h); background-image: url("../src/assets/images/dialog-top-left.webp"); }
+  .dlg.tr { top: 0; right: 0;    width: var(--c-tr-w); height: var(--c-tr-h); background-image: url("../src/assets/images/dialog-top-right.webp"); }
+  .dlg.bl { bottom: 0; left: 0;  width: var(--c-bl-w); height: var(--c-bl-h); background-image: url("../src/assets/images/dialog-bottom-left.webp"); }
+  .dlg.br { bottom: 0; right: 0; width: var(--c-br-w); height: var(--c-br-h); background-image: url("../src/assets/images/dialog-bottom-right.webp"); }
+
+  .blackline {
+    position: absolute; z-index: 2; pointer-events: none;
+    inset: calc(var(--pad) - var(--black));
+    border: var(--black) solid #000;
+    border-radius: 1px;
+  }
+  .inlay {
+    position: absolute; z-index: 0; pointer-events: none;
+    inset: calc(var(--pad) - var(--black) - var(--inlay));
+    border-radius: 2px;
+    background: linear-gradient(calc(var(--g-angle) + var(--spin)), var(--g1), var(--g2) 35%, var(--g3) 70%, var(--g4));
+    animation: gold-spin 40s linear infinite;
+  }
+
+  .board {
+    position: relative; z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(8, var(--sq));
+    grid-template-rows: repeat(8, var(--sq));
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
+  }
+  .square { position: relative; overflow: visible; }
+  .square.light { background: var(--sq-light); }
+  .square.dark  { background: var(--sq-dark); }
+
+  .piece {
+    position: absolute; bottom: 10%; left: 50%; width: auto;
+    transform: translateX(-50%);
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.55));
+    pointer-events: none;
+  }
+
+  .coord {
+    position: absolute; z-index: 3; font-size: 9px; font-weight: 700; line-height: 1;
+    text-shadow: -1px -1px 0 rgba(0,0,0,.75), 1px -1px 0 rgba(0,0,0,.75),
+                 -1px 1px 0 rgba(0,0,0,.75), 1px 1px 0 rgba(0,0,0,.75);
+    color: var(--text-primary);
+  }
+  .coord.rank { top: 2px; left: 3px; }
+  .coord.file { bottom: 2px; right: 3px; }
+
+  /* ── the HP badge ──────────────────────────────────────────────────── */
+  .hp-badge {
+    position: absolute; z-index: 4; pointer-events: none;
+    width: var(--badge-pct); height: var(--badge-pct);
+  }
+  .hp-badge.pos-tl { top: 2%;  left: 2%; }
+  .hp-badge.pos-tr { top: 2%;  right: 2%; }
+  .hp-badge.pos-bl { bottom: 2%; left: 2%; }
+  .hp-badge.pos-br { bottom: 2%; right: 2%; }
+  .hp-badge.pos-bc { bottom: -6%; left: 50%; transform: translateX(-50%); }
+  /* Same lift scale as the selected piece (LIFT_TRANSFORM), and stacked above
+     it (the piece goes to z-index 5 when selected) so the heart doesn't tuck
+     behind the enlarged piece. pos-bc needs its own rule to keep its centering
+     translate — a bare .selected would otherwise replace it outright. */
+  .hp-badge.selected { z-index: 6; transform: scale(1.07); }
+  .hp-badge.pos-bc.selected { transform: translateX(-50%) scale(1.07); }
+  .hp-badge svg { width: 100%; height: 100%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.65)); }
+  .hp-badge img {
+    width: 100%; height: 100%; object-fit: contain;
+    image-rendering: pixelated; filter: drop-shadow(0 1px 2px rgba(0,0,0,.65));
+  }
+  .hp-badge .hp-label {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 62%; font-weight: 800; color: #fff;
+    text-shadow: -1px -1px 0 rgba(0,0,0,.85), 1px -1px 0 rgba(0,0,0,.85),
+                 -1px 1px 0 rgba(0,0,0,.85), 1px 1px 0 rgba(0,0,0,.85);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>HP Chess · segmented heart badge</h1>
+  <p>
+    A placeholder badge — a heart clipped into <em>max-HP</em> equal wedges, filled from the top clockwise
+    for the piece's remaining attacks. Board, squares and pieces are the app's real look (Parchment &amp; Bronze
+    squares, Elegant Blue &amp; Gold pieces, the locked gold-inlay frame); the heart itself is a stand-in for
+    real art. Click a piece to select it — the same lift-and-shadow the real board uses, no legal moves or
+    square highlight.
+  </p>
+</header>
+
+<div class="layout">
+  <div class="panel">
+    <h3>Hit points per piece type</h3>
+    <div id="hp-sliders"></div>
+
+    <h3>Badge</h3>
+    <div class="ctl"><label for="badgeSize">size</label>
+      <input id="badgeSize" type="range" min="16" max="60" step="1" value="34" /><output id="badgeSize-o">34%</output></div>
+    <div class="ctl"><label for="badgePos">position</label>
+      <select id="badgePos">
+        <option value="pos-tl">top-left</option>
+        <option value="pos-tr">top-right</option>
+        <option value="pos-bl">bottom-left</option>
+        <option value="pos-br" selected>bottom-right</option>
+        <option value="pos-bc">bottom-center (overhang)</option>
+      </select></div>
+    <div class="ctl"><label for="heartArt">real art size</label>
+      <select id="heartArt">
+        <option value="auto" selected>auto (by rendered size)</option>
+        <option value="sm">always small</option>
+        <option value="lg">always large</option>
+      </select></div>
+    <div class="ctl"><label for="showLabel">show "n/max" label</label>
+      <input id="showLabel" type="checkbox" /></div>
+    <div class="ctl"><label for="showBadges">show badges</label>
+      <input id="showBadges" type="checkbox" checked /></div>
+
+    <div class="buttons">
+      <button class="reset" id="resetFull">reset to full</button>
+      <button class="reset" id="randomize">randomize</button>
+    </div>
+
+    <h3>Board</h3>
+    <div class="ctl"><label for="boardSize">size</label>
+      <input id="boardSize" type="range" min="200" max="900" step="10" value="700" /><output id="boardSize-o">700px</output></div>
+
+    <h3>Pieces</h3>
+    <div class="ctl"><label for="pieceTheme">theme</label>
+      <select id="pieceTheme"></select></div>
+  </div>
+
+  <div class="frame">
+    <div class="inlay"></div>
+    <div class="blackline"></div>
+    <div class="dlg edge t"></div><div class="dlg edge b"></div>
+    <div class="dlg edge l"></div><div class="dlg edge r"></div>
+    <div class="dlg corner tl"></div><div class="dlg corner tr"></div>
+    <div class="dlg corner bl"></div><div class="dlg corner br"></div>
+    <div class="board" id="board"></div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <clipPath id="heart-clip" clipPathUnits="objectBoundingBox">
+      <path transform="scale(0.01)" d="
+        M50,90
+        C50,90 8,56 8,29
+        C8,10 23,0 39,0
+        C46,0 50,7 50,16
+        C50,7 54,0 61,0
+        C77,0 92,10 92,29
+        C92,56 50,90 50,90
+        Z" />
+    </clipPath>
+  </defs>
+</svg>
+
+<script>
+  // Locked phase-1 starting HP per piece type (see memory: hp-ruleset-phase1).
+  const MAX_HP = { pawn: 2, knight: 4, bishop: 3, rook: 4, queen: 2, king: 5 };
+  const NAMES  = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+  const START  = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  const PIECES_DIR = "../src/assets/images/pieces/";
+  // Board.tsx: PIECE_HEIGHT_RATIOS x KING_HEIGHT_PCT (94), height is % of the square.
+  // Only applies to "standing" (non-squareCanvas) sets — see pieceThemes.ts.
+  const HEIGHT_PCT = { king: 89.3, queen: 89.3, bishop: 80.8, knight: 78.9, rook: 73.3, pawn: 65.8 };
+  const SQUARE_CANVAS_FILL_PCT = 96;
+
+  // Mirrors pieceThemes.ts's PieceThemes catalog. `ext` is the actual file
+  // extension on disk for that folder (pieceAssets.ts resolves this at build
+  // time via a glob; this prototype has no bundler, so it's hardcoded here).
+  const THEMES = [
+    { id: "elegant-blue-gold", name: "Elegant Blue & Gold", dir: "ElegantBlueGold", ext: "webp" },
+    { id: "clash-style", name: "Clash Style", dir: "ClashStyle", ext: "webp" },
+    { id: "clash2", name: "Clash 2", dir: "Clash2", ext: "webp" },
+    { id: "simple3d", name: "Simple 3D", dir: "Simple3D", ext: "webp" },
+    { id: "neo", name: "Neo", dir: "Neo", ext: "png", squareCanvas: true },
+    { id: "flat", name: "Flat", dir: "Flat", ext: "webp" },
+    { id: "mono", name: "Mono", dir: "Mono", ext: "svg", squareCanvas: true },
+    { id: "basic", name: "Basic", dir: "Basic", ext: "webp", squareCanvas: true },
+  ];
+  let pieceTheme = THEMES.find((t) => t.id === "neo");
+
+  const current = { pawn: 2, knight: 4, bishop: 3, rook: 4, queen: 2, king: 5 };
+  // Board.tsx: selection lifts the PIECE (raise + shadow) rather than marking
+  // the square — no legal-move dots or square wash here, just that same lift.
+  let selected = null; // { file, rank } or null
+  const LIFT_TRANSFORM = "translateY(-5%) scale(1.07)";
+  const LIFT_SHADOW = "drop-shadow(0 5px 4px rgba(0,0,0,.65))";
+  const PIECE_SHADOW = "drop-shadow(0 2px 2px rgba(0,0,0,.55))";
+
+  // ── heart badge SVG ──────────────────────────────────────────────────
+  const HEART_D = "M50,90 C50,90 8,56 8,29 C8,10 23,0 39,0 C46,0 50,7 50,16 C50,7 54,0 61,0 C77,0 92,10 92,29 C92,56 50,90 50,90 Z";
+  const CENTER = { x: 50, y: 46 };
+  const R_OUT = 80;
+
+  function wedgePath(startDeg, endDeg) {
+    const toXY = (deg) => {
+      const rad = (deg - 90) * Math.PI / 180;
+      return [CENTER.x + R_OUT * Math.cos(rad), CENTER.y + R_OUT * Math.sin(rad)];
+    };
+    const [x1, y1] = toXY(startDeg), [x2, y2] = toXY(endDeg);
+    const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+    return `M${CENTER.x},${CENTER.y} L${x1},${y1} A${R_OUT},${R_OUT} 0 ${largeArc} 1 ${x2},${y2} Z`;
+  }
+
+  function heartBadgeSvg(hp, max, opts) {
+    const segAngle = 360 / max;
+    const half = opts.dividerDeg / 2;
+    let wedges = "";
+    for (let i = 0; i < max; i++) {
+      const start = i * segAngle + half;
+      const end = (i + 1) * segAngle - half;
+      const filled = i < hp;
+      const fill = filled ? opts.fillColor : (opts.emptyMode === "1" ? "var(--empty-fill)" : "transparent");
+      wedges += `<path d="${wedgePath(start, end)}" fill="${fill}" clip-path="url(#heart-clip)" />`;
+    }
+    const outline = `<path d="${HEART_D}" fill="none" stroke="#1a1a1a" stroke-width="${opts.strokeW}" />`;
+    return `<svg viewBox="0 0 100 92" xmlns="http://www.w3.org/2000/svg">${wedges}${outline}</svg>`;
+  }
+
+  // Real art, as it arrives — keyed by max HP, each with its "sm" and "lg"
+  // source. Any max HP not listed here still falls back to the generated SVG
+  // wedge-heart placeholder below.
+  const HEARTS_DIR = "../src/assets/images/hp-hearts/";
+  // These get overwritten in place as new art arrives, and local file:// images
+  // cache aggressively by path — without this, a reload can silently keep
+  // showing a stale PNG. Computed once per page load, so it forces a fresh
+  // fetch on every reload without defeating caching within a session.
+  const CACHE_BUST = `?v=${Date.now()}`;
+  const REAL_HEARTS = {
+    2: {
+      sm: (hp) => `${HEARTS_DIR}hp2-${hp}-sm.png${CACHE_BUST}`,
+      lg: (hp) => `${HEARTS_DIR}hp2-${hp}-lg.png${CACHE_BUST}`,
+    },
+    3: {
+      sm: (hp) => `${HEARTS_DIR}hp3-${hp}-sm.png${CACHE_BUST}`,
+      lg: (hp) => `${HEARTS_DIR}hp3-${hp}-lg.png${CACHE_BUST}`,
+    },
+    4: {
+      sm: (hp) => `${HEARTS_DIR}hp4-${hp}-sm.png${CACHE_BUST}`,
+      lg: (hp) => `${HEARTS_DIR}hp4-${hp}-lg.png${CACHE_BUST}`,
+    },
+    5: {
+      sm: (hp) => `${HEARTS_DIR}hp5-${hp}-sm.png${CACHE_BUST}`,
+      lg: (hp) => `${HEARTS_DIR}hp5-${hp}-lg.png${CACHE_BUST}`,
+    },
+  };
+  // Below this rendered badge size (px), prefer the "sm" source over "lg" in
+  // auto mode — a rough echo of the original "sm" art being designed at ~18px.
+  const AUTO_SM_MAX_PX = 40;
+
+  function heartBadgeMarkup(hp, max, opts) {
+    const variants = REAL_HEARTS[max];
+    if (variants) {
+      const mode = opts.heartArt === "auto"
+        ? (opts.badgePx <= AUTO_SM_MAX_PX ? "sm" : "lg")
+        : opts.heartArt;
+      const src = variants[mode]?.(hp);
+      if (src) return `<img src="${src}" alt="${hp}/${max} HP" />`;
+    }
+    return heartBadgeSvg(hp, max, opts);
+  }
+
+  // ── controls ──────────────────────────────────────────────────────────
+  const opts = {
+    badgePos: "pos-br",
+    dividerDeg: 2,
+    strokeW: 2,
+    fillColor: "#d00100",
+    emptyMode: "0",
+    showLabel: false,
+    showBadges: true,
+    heartArt: "auto", // "auto" | "sm" | "lg" — which real-art source to prefer
+    badgePx: 0,        // computed each render from board size x badge %
+  };
+  let boardSizePx = 700;
+  let badgeSizePct = 34;
+
+  function renderSliders() {
+    const host = document.getElementById("hp-sliders");
+    host.innerHTML = "";
+    for (const type of Object.keys(MAX_HP)) {
+      const max = MAX_HP[type];
+      const row = document.createElement("div");
+      row.className = "ctl";
+      row.innerHTML = `
+        <label for="hp-${type}">${type}</label>
+        <input id="hp-${type}" type="range" min="0" max="${max}" step="1" value="${current[type]}" />
+        <output id="hp-${type}-o">${current[type]}/${max}</output>`;
+      host.appendChild(row);
+      const input = row.querySelector("input");
+      const out = row.querySelector("output");
+      input.addEventListener("input", () => {
+        current[type] = Number(input.value);
+        out.textContent = `${current[type]}/${max}`;
+        renderBoard();
+      });
+    }
+  }
+
+  function renderBoard() {
+    const board = document.getElementById("board");
+    board.innerHTML = "";
+    opts.badgePx = (boardSizePx / 8) * (badgeSizePct / 100);
+    const rows = START.split("/");
+    for (let row = 0; row < 8; row++) {
+      const cells = [];
+      for (const ch of rows[row]) {
+        if (/\d/.test(ch)) { for (let i = 0; i < Number(ch); i++) cells.push(null); }
+        else cells.push(ch);
+      }
+      for (let col = 0; col < 8; col++) {
+        const rank = 7 - row;
+        const isLight = (col + rank) % 2 === 1;
+        const sq = document.createElement("div");
+        sq.className = "square " + (isLight ? "light" : "dark");
+        if (col === 0) {
+          const c = document.createElement("span");
+          c.className = "coord rank"; c.textContent = rank + 1; sq.appendChild(c);
+        }
+        if (row === 7) {
+          const c = document.createElement("span");
+          c.className = "coord file"; c.textContent = "abcdefgh"[col]; sq.appendChild(c);
+        }
+
+        const ch = cells[col];
+        const isSelected = !!selected && selected.file === col && selected.rank === rank;
+        if (ch) {
+          const type = NAMES[ch.toLowerCase()];
+          const color = ch === ch.toUpperCase() ? "white" : "black";
+          const img = document.createElement("img");
+          img.className = "piece";
+          const lift = isSelected ? ` ${LIFT_TRANSFORM}` : "";
+          if (pieceTheme.squareCanvas) {
+            // Pre-proportioned square sprites: fill the cell, centered.
+            img.style.inset = "0";
+            img.style.margin = "auto";
+            img.style.bottom = "";
+            img.style.left = "50%";
+            img.style.transform = `translateX(-50%)${lift}`;
+            img.style.width = SQUARE_CANVAS_FILL_PCT + "%";
+            img.style.height = SQUARE_CANVAS_FILL_PCT + "%";
+            img.style.objectFit = "contain";
+          } else {
+            // Tall art bled to the canvas edges: size by the king-relative
+            // ratios and stand it on the square.
+            img.style.height = HEIGHT_PCT[type] + "%";
+            img.style.transform = `translateX(-50%)${lift}`;
+          }
+          img.style.filter = isSelected ? LIFT_SHADOW : PIECE_SHADOW;
+          if (isSelected) img.style.zIndex = "5";
+          img.src = `${PIECES_DIR}${pieceTheme.dir}/${color}-${type}.${pieceTheme.ext}`;
+          img.alt = "";
+          sq.appendChild(img);
+
+          if (opts.showBadges) {
+            const max = MAX_HP[type];
+            const hp = current[type];
+            const badge = document.createElement("div");
+            badge.className = `hp-badge ${opts.badgePos}${isSelected ? " selected" : ""}`;
+            badge.innerHTML = heartBadgeMarkup(hp, max, opts);
+            if (opts.showLabel) {
+              const label = document.createElement("div");
+              label.className = "hp-label";
+              label.textContent = `${hp}/${max}`;
+              badge.appendChild(label);
+            }
+            sq.appendChild(badge);
+          }
+        }
+
+        sq.style.cursor = ch ? "pointer" : "default";
+        sq.addEventListener("click", () => {
+          selected = isSelected ? null : (ch ? { file: col, rank } : null);
+          renderBoard();
+        });
+        board.appendChild(sq);
+      }
+    }
+  }
+
+  function renderThemePicker() {
+    const select = document.getElementById("pieceTheme");
+    select.innerHTML = THEMES.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
+    select.value = pieceTheme.id;
+  }
+
+  renderSliders();
+  renderThemePicker();
+  renderBoard();
+
+  const root = document.documentElement;
+  const bind = (id, fn) => document.getElementById(id).addEventListener("input", fn);
+
+  document.getElementById("pieceTheme").addEventListener("change", (e) => {
+    pieceTheme = THEMES.find((t) => t.id === e.target.value) ?? THEMES[0];
+    renderBoard();
+  });
+
+  bind("boardSize", (e) => {
+    boardSizePx = Number(e.target.value);
+    root.style.setProperty("--size", e.target.value + "px");
+    document.getElementById("boardSize-o").textContent = e.target.value + "px";
+    renderBoard();
+  });
+
+  bind("badgeSize", (e) => {
+    badgeSizePct = Number(e.target.value);
+    root.style.setProperty("--badge-pct", e.target.value + "%");
+    document.getElementById("badgeSize-o").textContent = e.target.value + "%";
+    renderBoard();
+  });
+  document.getElementById("heartArt").addEventListener("change", (e) => {
+    opts.heartArt = e.target.value; renderBoard();
+  });
+  document.getElementById("badgePos").addEventListener("change", (e) => {
+    opts.badgePos = e.target.value; renderBoard();
+  });
+  document.getElementById("showLabel").addEventListener("change", (e) => {
+    opts.showLabel = e.target.checked; renderBoard();
+  });
+  document.getElementById("showBadges").addEventListener("change", (e) => {
+    opts.showBadges = e.target.checked; renderBoard();
+  });
+  document.getElementById("resetFull").addEventListener("click", () => {
+    for (const type of Object.keys(MAX_HP)) current[type] = MAX_HP[type];
+    renderSliders(); renderBoard();
+  });
+  document.getElementById("randomize").addEventListener("click", () => {
+    for (const type of Object.keys(MAX_HP)) current[type] = Math.floor(Math.random() * (MAX_HP[type] + 1));
+    renderSliders(); renderBoard();
+  });
+</script>
+</body>
+</html>

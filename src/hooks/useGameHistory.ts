@@ -2,7 +2,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   fetchMyGameHistory,
   fetchMyGameHistorySummary,
+  fetchMyGameStats,
   type GameHistoryFilters,
+  type GameStatsFilters,
   type GameSummary,
   type Page,
 } from "../api/games";
@@ -15,6 +17,7 @@ export const gameHistoryKeys = {
   recent: (size: number) => [...gameHistoryKeys.all, "recent", size] as const,
   list: (filters: GameHistoryFilters) => [...gameHistoryKeys.all, "list", filters] as const,
   summary: (filters: GameHistoryFilters) => [...gameHistoryKeys.all, "summary", filters] as const,
+  stats: (filters: GameStatsFilters) => [...gameHistoryKeys.all, "stats", filters] as const,
 };
 
 const PAGE_SIZE = 20;
@@ -55,5 +58,13 @@ export function useRecentGames(count = 5) {
     queryKey: gameHistoryKeys.recent(count),
     queryFn: () => fetchMyGameHistory({ page: 0, size: count }),
     select: (page) => page.content,
+  });
+}
+
+/** The Games tab of the Stats page, narrowed by an optional (variant, speed) filter. */
+export function useMyGameStats(filters: GameStatsFilters = {}) {
+  return useQuery({
+    queryKey: gameHistoryKeys.stats(filters),
+    queryFn: () => fetchMyGameStats(filters),
   });
 }

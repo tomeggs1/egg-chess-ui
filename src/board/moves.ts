@@ -171,16 +171,30 @@ export function generateEnPassant(
 }
 
 /**
- * Apply a move target to a board, returning the next pieces and any captured
- * piece. Handles castling (rook also moves), en passant (offset capture) and
- * promotion (type change). Pure — used for both execution and legality checks.
+ * Apply a move target to a board, returning the next pieces, any captured
+ * piece, and (hit points phase 1) any piece the move itself exhausted. Handles
+ * castling (rook also moves), en passant (offset capture) and promotion (type
+ * change, and — for HP games — resetting HP to the new type's max). Pure —
+ * used for both execution and legality checks.
+ *
+ * `hpByType` is the active game's per-type starting HP (`GameDefinition.hpByType`,
+ * empty for a non-HP game) — only needed to resolve a *promoted* piece's fresh
+ * max; a non-promoting move just carries the mover's own currentHp/maxHp
+ * forward via the spread below, no lookup required.
+ *
+ * Note: `legalMoves`' speculative calls never pass `promotion` (a pseudo-legal
+ * target doesn't know the eventual choice), so a promoting capture is legality-
+ * tested as if the pawn stayed a pawn — a pre-existing simplification (attack
+ * patterns already differ pre/post-promotion there too) that this HP work
+ * doesn't newly introduce, just extends to HP.
  */
 export function applyMove(
   pieces: PlacedPiece[],
   from: { file: number; rank: number },
   target: MoveTarget,
   promotion?: PieceType,
-): { pieces: PlacedPiece[]; captured?: PlacedPiece } {
+  hpByType: Partial<Record<PieceType, number>> = {},
+): { pieces: PlacedPiece[]; captured?: PlacedPiece; exhausted?: PlacedPiece } {
   const mover = pieces.find((p) => p.file === from.file && p.rank === from.rank);
   if (!mover) return { pieces };
 
@@ -196,14 +210,31 @@ export function applyMove(
 
   const capSq = target.capturedSquare ?? { file: target.file, rank: target.rank };
   const captured = pieces.find((p) => p.file === capSq.file && p.rank === capSq.rank && p.color !== mover.color);
+
+  let placed: PlacedPiece | null = {
+    ...mover,
+    file: target.file,
+    rank: target.rank,
+    ...(promotion ? { type: promotion, currentHp: hpByType[promotion], maxHp: hpByType[promotion] } : {}),
+  };
+  // Hit points phase 1: an attack costs the attacker 1 HP; hitting 0 removes it
+  // right after the capture completes (Option A) — the defender still dies
+  // normally either way, via the filter below.
+  let exhausted: PlacedPiece | undefined;
+  if (captured && placed.currentHp != null) {
+    const remaining = placed.currentHp - 1;
+    if (remaining <= 0) {
+      exhausted = placed;
+      placed = null;
+    } else {
+      placed = { ...placed, currentHp: remaining };
+    }
+  }
+
   const next = pieces
     .filter((p) => !(p.file === capSq.file && p.rank === capSq.rank && p.color !== mover.color))
-    .map((p) =>
-      p.file === from.file && p.rank === from.rank
-        ? { ...p, file: target.file, rank: target.rank, ...(promotion ? { type: promotion } : {}) }
-        : p,
-    );
-  return { pieces: next, captured };
+    .flatMap((p) => (p.file !== from.file || p.rank !== from.rank ? [p] : placed ? [placed] : []));
+  return { pieces: next, captured, exhausted };
 }
 
 /** Whether `attacker` attacks `target`, treating capture-capable moves as attacks. */

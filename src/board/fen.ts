@@ -9,6 +9,16 @@ export interface PlacedPiece {
   rank: number; // 0..7 (0 = rank 1, white's back rank)
   color: PieceColor;
   type: PieceType;
+  /** Hit points phase 1: attacks left before this piece is removed, or
+   *  undefined/null for a non-HP game. Merged in from GameState.pieces —
+   *  parsePlacement never sets this, since the placement string carries none of it. */
+  currentHp?: number | null;
+  /** This piece type's starting HP for the current game, alongside currentHp. */
+  maxHp?: number;
+  /** True for the brief window a just-exhausted piece plays its removal effect
+   *  (flash + collapse + heart burst) before it's gone for good. Synthetic —
+   *  never produced by parsePlacement, only added by the caller that detects it. */
+  dying?: boolean;
 }
 
 /** Standard chess starting position (FEN placement field). */

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <path
+    d="M30,50 Q30,30 55,30 Q100,45 145,30 Q170,30 170,50 L170,110 Q170,160 100,185 Q30,160 30,110 Z"
+    fill="#d00100"
+    stroke="#1a1a1a"
+    stroke-width="7"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M100,128 C100,128 62,101 62,74 C62,58 74,47 88,47 C94,47 100,51 100,60 C100,51 106,47 112,47 C126,47 138,58 138,74 C138,101 100,128 100,128 Z"
+    fill="#ffffff"
+    stroke="#1a1a1a"
+    stroke-width="4"
+    stroke-linejoin="round"
+  />
+</svg>

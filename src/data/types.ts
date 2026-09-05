@@ -100,6 +100,16 @@ export interface GameDefinition {
   castling?: CastlingRule[];
   /** Pieces a pawn may promote to. Defaults to the game's non-pawn/king pieces. */
   promotionPieces?: PieceType[];
+  /** Whether any registered bot engine can play this variant. */
+  botsSupported: boolean;
+  /**
+   * Each piece type's starting HP for THIS game (hit points phase 1) — roster-
+   * scoped, not on PieceDefinition itself, since the same shared piece type can
+   * be tuned differently per game definition. Empty for a non-HP game.
+   */
+  hpByType: Partial<Record<PieceType, number>>;
+  /** Whether every roster piece has a starting HP (hit points phase 1). */
+  hpEnabled: boolean;
 }
 
 export interface GamePlayer {

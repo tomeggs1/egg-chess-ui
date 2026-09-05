@@ -10,6 +10,7 @@ import { BoardDecals } from "./BoardDecals";
 import { BoardSeams } from "./BoardSeams";
 import { boardTileSrc, boardVariantCount, boardDecals } from "../data/boardAssets";
 import { tileVariant, tileRotation, squaresFor } from "../data/boardThemes";
+import { hpHeartSrc, type HeartSize } from "../data/hpHearts";
 import type { MoveTarget } from "./moves";
 import { ACCENT_BRIGHT, ACCENT_DECOR, COLOR_ERROR, CTA_PRIMARY } from "../constants";
 import { DIALOG_FRAME, TEXT_PRIMARY } from "../theme/tokens";
@@ -98,10 +99,84 @@ const CHECK_RING_RATIO = 0.02;
 // occupies NO part of the square, so it cannot collide with the hint ring, the last-move
 // wash or the check ring — all of which land on the same square often (taking a hint also
 // selects the piece).
-const LIFT_TRANSFORM = "translateY(-5%) scale(1.07)";
+const LIFT_SCALE = 1.07;
+const LIFT_TRANSFORM = `translateY(-5%) scale(${LIFT_SCALE})`;
 const LIFT_SHADOW = "drop-shadow(0 5px 4px rgba(0,0,0,0.65))";
 /** Every piece carries this; the lifted one swaps in LIFT_SHADOW. */
 const PIECE_SHADOW = "drop-shadow(0 2px 2px rgba(0,0,0,0.55))";
+
+// --- HP badge (hit points phase 1) ---------------------------------------------
+//
+// Real per-piece heart art (see hp-heart-badge-direction.md): 25% of the square,
+// bottom-right corner. On selection it grows by the same LIFT_SCALE as the piece
+// and sits above it (the piece has no z-index of its own to beat, so DOM order —
+// the badge renders after the piece image — already does that; the explicit
+// z-index below is just insurance against future reordering).
+const HP_BADGE_PCT = 25;
+// Below this rendered badge size (px), prefer the small art over the large —
+// see hp-heart-badge-direction.md; ~40px was where the prototype's "auto" mode
+// switched. Approximated from maxSquareSize (the board's configured cap) rather
+// than a measured rendered size, matching how the prototype judged it too.
+const HP_BADGE_AUTO_LG_PX = 40;
+// A king down to its last attack has no "check"-style early warning otherwise —
+// see hp-heart-badge-direction.md decision #1.
+const hpDangerPulse = keyframes`
+  0%, 100% { opacity: 0.45; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.3); }
+`;
+
+// --- HP removal effect (prototypes/hp-piece-removal.html, option 5) -------------
+//
+// A piece exhausting its last attack flashes and buckles while its heart badge
+// simultaneously cracks apart — ties the effect to *why* the piece is gone
+// (out of attacks) rather than reading as a generic capture death.
+const dyingFlash = keyframes`
+  0%, 100% { filter: drop-shadow(0 2px 2px rgba(0,0,0,0.55)) brightness(1); }
+  30% { filter: drop-shadow(0 0 14px rgba(255,90,60,0.95)) brightness(2.2); }
+`;
+// Two variants — squareCanvas art has no translateX(-50%) baseline to preserve,
+// standing art does (see the piece transform logic below).
+const dyingCollapseStanding = keyframes`
+  0% { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
+  30% { transform: translateX(-50%) translateY(0) scale(1.04); opacity: 1; }
+  100% { transform: translateX(-50%) translateY(16%) scale(0.2); opacity: 0; }
+`;
+const dyingCollapseSquareCanvas = keyframes`
+  0% { transform: scale(1); opacity: 1; }
+  30% { transform: scale(1.04); opacity: 1; }
+  100% { transform: translateY(16%) scale(0.2); opacity: 0; }
+`;
+const heartShatterFly = keyframes`
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.7); opacity: 0; }
+`;
+const HEART_BURST_COUNT = 5;
+const HEART_BURST_TRAVEL_PCT = 130; // of the badge's own box, per CSS % translate
+/**
+ * Precomputed once (count/travel are fixed): a wedge-shaped clip-path per shard
+ * plus its outward travel and a stable per-index "random" rotation. Stable
+ * across re-renders is what matters here — an incidental re-render mid-animation
+ * (e.g. the clock ticking) must not reroll these, or the shatter would jump.
+ */
+const HEART_BURST_SHARDS = Array.from({ length: HEART_BURST_COUNT }, (_, i) => {
+  const startDeg = (360 / HEART_BURST_COUNT) * i;
+  const endDeg = (360 / HEART_BURST_COUNT) * (i + 1);
+  const midDeg = (startDeg + endDeg) / 2;
+  const toXY = (deg: number) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [50 + 70 * Math.cos(rad), 50 + 70 * Math.sin(rad)] as const;
+  };
+  const [x1, y1] = toXY(startDeg);
+  const [x2, y2] = toXY(endDeg);
+  const rad = ((midDeg - 90) * Math.PI) / 180;
+  return {
+    clipPath: `polygon(50% 50%, ${x1}% ${y1}%, ${x2}% ${y2}%)`,
+    dx: `${(Math.cos(rad) * HEART_BURST_TRAVEL_PCT).toFixed(1)}%`,
+    dy: `${(Math.sin(rad) * HEART_BURST_TRAVEL_PCT).toFixed(1)}%`,
+    rot: `${((i * 53) % 120) - 60}deg`,
+    delay: (i * 0.02).toFixed(2),
+  };
+});
 
 // --- legal move targets --------------------------------------------------------
 //
@@ -517,6 +592,7 @@ export function Board({
   // weight — the pair then occupies the same total width as the single check ring and
   // the two states stay comparable. Floored at 1px, where a 23px tooltip board lands.
   const hintRing = Math.max(1, Math.round((maxSquareSize * CHECK_RING_RATIO) / 2));
+  const heartSize: HeartSize = (maxSquareSize * HP_BADGE_PCT) / 100 <= HP_BADGE_AUTO_LG_PX ? "sm" : "lg";
 
   return (
     <Box
@@ -1024,8 +1100,87 @@ export function Board({
                     ...(isLifted && theme.squareCanvas && { transform: LIFT_TRANSFORM }),
                     filter: isLifted ? LIFT_SHADOW : PIECE_SHADOW,
                     transition: "transform 0.13s ease, filter 0.13s ease",
+                    // Exhausted on its last attack: flash + buckle, overriding the
+                    // static transform/filter above for the animation's duration.
+                    ...(piece.dying && {
+                      animation: `${dyingFlash} 0.45s ease-out, ${
+                        theme.squareCanvas ? dyingCollapseSquareCanvas : dyingCollapseStanding
+                      } 0.55s 0.12s ease-in forwards`,
+                    }),
                   }}
                 />
+                {piece.currentHp != null &&
+                  piece.maxHp != null &&
+                  (() => {
+                    const heartSrc = hpHeartSrc(piece.maxHp, piece.currentHp, heartSize);
+                    if (!heartSrc) return null;
+                    const isKingInDanger = !piece.dying && piece.type === "king" && piece.currentHp === 1;
+                    return (
+                      <Box
+                        aria-hidden
+                        sx={{
+                          position: "absolute",
+                          bottom: "2%",
+                          right: "2%",
+                          width: `${HP_BADGE_PCT}%`,
+                          height: `${HP_BADGE_PCT}%`,
+                          zIndex: isLifted ? 2 : 1,
+                          transform: isLifted ? `scale(${LIFT_SCALE})` : undefined,
+                          transition: "transform 0.13s ease",
+                        }}
+                      >
+                        {isKingInDanger && (
+                          <Box
+                            aria-hidden
+                            sx={{
+                              position: "absolute",
+                              inset: "-40%",
+                              borderRadius: "50%",
+                              background: `radial-gradient(circle, ${COLOR_ERROR}cc 0%, ${COLOR_ERROR}00 70%)`,
+                              animation: `${hpDangerPulse} 1.1s ease-in-out infinite`,
+                            }}
+                          />
+                        )}
+                        {piece.dying
+                          ? HEART_BURST_SHARDS.map((shard, i) => (
+                              <Box
+                                key={i}
+                                component="img"
+                                src={heartSrc}
+                                alt=""
+                                draggable={false}
+                                sx={{
+                                  position: "absolute",
+                                  inset: 0,
+                                  width: "100%",
+                                  height: "100%",
+                                  objectFit: "contain",
+                                  clipPath: shard.clipPath,
+                                  animation: `${heartShatterFly} 0.6s ${shard.delay}s ease-out forwards`,
+                                  "--dx": shard.dx,
+                                  "--dy": shard.dy,
+                                  "--rot": shard.rot,
+                                }}
+                              />
+                            ))
+                          : (
+                              <Box
+                                component="img"
+                                src={heartSrc}
+                                alt={`${piece.currentHp}/${piece.maxHp} HP`}
+                                draggable={false}
+                                sx={{
+                                  position: "relative",
+                                  width: "100%",
+                                  height: "100%",
+                                  objectFit: "contain",
+                                  filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.65))",
+                                }}
+                              />
+                            )}
+                      </Box>
+                    );
+                  })()}
               </Box>
             );
           })}

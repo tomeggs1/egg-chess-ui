@@ -7,6 +7,9 @@ import { useDailyStreak } from "../hooks/useDailyPuzzle";
 import { useXp } from "../hooks/useXp";
 import type { GameSummary } from "../api/games";
 import { GameHistoryRow } from "../components/GameHistoryRow";
+import { RatingStepperCard } from "../components/RatingStepperCard";
+import { BotMasteryCard } from "../components/BotMasteryCard";
+import { AcademyMasteryCard } from "../components/AcademyMasteryCard";
 import { PlayerAvatar } from "../components/PlayerAvatar";
 import { FramedAvatar } from "../components/FramedAvatar";
 import { GamePanel } from "../components/GamePanel";
@@ -251,8 +254,9 @@ export default function DashboardPage() {
       )}
 
       <Stack direction="row" sx={{ gap: "16px", flexWrap: "wrap", mb: 4 }}>
-        <StatCard label="Rating (Quick)" value={player.rating} />
-        {player.country && <StatCard label="Country" value={player.country} />}
+        <RatingStepperCard />
+        <BotMasteryCard />
+        <AcademyMasteryCard />
         <StatCard label="Member since" value={new Date(player.createdAt).toLocaleDateString()} />
       </Stack>
 

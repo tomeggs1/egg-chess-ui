@@ -3,6 +3,7 @@ import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { Board, type BoardArrow } from "../board/Board";
 import { edgeColor } from "../board/edgeColor";
 import { parsePlacement, toPlacement, type PlacedPiece } from "../board/fen";
+import { seedStartingHp } from "../board/hp";
 import {
   generateMoves,
   generateCastling,
@@ -43,7 +44,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   const [gameId, setGameId] = useState(standardDef.id);
   const [selected, setSelected] = useState<{ file: number; rank: number } | null>(null);
   const [startBoard, setStartBoard] = useState<PlacedPiece[]>(() =>
-    parsePlacement(standardDef.starting_positions),
+    seedStartingHp(parsePlacement(standardDef.starting_positions), standardDef.hpByType),
   );
   const [history, setHistory] = useState<MoveRecord[]>([]);
   const [currentPly, setCurrentPly] = useState(-1); // -1 = starting position
@@ -69,6 +70,20 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   } | null>(null);
   // Whether to draw the top suggested moves as arrows on the board.
   const [showArrows, setShowArrows] = useState(false);
+  // Hit points phase 1: the piece the LATEST move exhausted, held on the board
+  // for its removal effect's duration before actually disappearing. Unlike the
+  // live game this doesn't need ply-snapshot diffing — commitMove already gets
+  // `exhausted` straight from applyMove. Cleared (and its timeout cancelled) by
+  // any history navigation, so stepping back onto that ply doesn't replay it.
+  const [dyingPiece, setDyingPiece] = useState<PlacedPiece | null>(null);
+  const dyingTimeout = useRef<number | null>(null);
+  const clearDying = () => {
+    if (dyingTimeout.current != null) {
+      window.clearTimeout(dyingTimeout.current);
+      dyingTimeout.current = null;
+    }
+    setDyingPiece(null);
+  };
 
   const { play } = useSound();
   // Set when a move is committed so the outcome-driven effect below plays a
@@ -153,13 +168,23 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   );
 
   // Game outcome for the side to move: no legal move = checkmate (in check) or
-  // stalemate; otherwise "check" or null.
-  const outcome = useMemo<"check" | "checkmate" | "stalemate" | null>(() => {
+  // stalemate; otherwise "check" or null. "kingExhausted" (hit points only) is
+  // checked first and is about the move that just landed, not the side to move —
+  // unlike the others, it doesn't naturally suppress further legal moves for
+  // other pieces, so handleSquareClick guards on it explicitly too.
+  // "hordeEliminated" covers a kingless side (Horde's pawn army) run out of
+  // moves — isInCheck() is always false with no king to attack, so without this
+  // it would fall through to "stalemate" (a draw) instead of a loss.
+  const outcome = useMemo<"check" | "checkmate" | "stalemate" | "kingExhausted" | "hordeEliminated" | null>(() => {
+    if (currentPly >= 0 && history[currentPly].kingExhausted) return "kingExhausted";
     const inCheck = isInCheck(board, turn, defs);
     const hasMove = board.some((p) => p.color === turn && legalTargetsFor(p).length > 0);
-    if (!hasMove) return inCheck ? "checkmate" : "stalemate";
+    if (!hasMove) {
+      if (findKingSquare(board, turn) == null) return "hordeEliminated";
+      return inCheck ? "checkmate" : "stalemate";
+    }
     return inCheck ? "check" : null;
-  }, [board, turn, defs, legalTargetsFor]);
+  }, [board, turn, defs, legalTargetsFor, currentPly, history]);
 
   // Play a subtle sound for each committed move, using the freshly-derived
   // outcome for the new position. Gated by justMoved so stepping through history
@@ -169,7 +194,8 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     if (!justMoved.current) return;
     justMoved.current = false;
     const last = currentPly >= 0 ? history[currentPly] : undefined;
-    if (outcome === "checkmate" || outcome === "stalemate") play("gameEnd");
+    if (outcome === "checkmate" || outcome === "stalemate" || outcome === "kingExhausted" || outcome === "hordeEliminated")
+      play("gameEnd");
     else if (outcome === "check") play("check");
     else if (last?.captured) play("capture");
     else if (last && last.type === "king" && Math.abs(last.to.file - last.from.file) >= 2) play("castle");
@@ -218,7 +244,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     mover: PlacedPiece,
     promotion?: PieceType,
   ) => {
-    const { pieces: nextBoard, captured } = applyMove(board, from, target, promotion);
+    const { pieces: nextBoard, captured, exhausted } = applyMove(board, from, target, promotion, game.hpByType);
     const record: MoveRecord = {
       from: { ...from },
       to: { file: target.file, rank: target.rank },
@@ -228,12 +254,21 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       promotion,
       board: nextBoard,
       turn: mover.color === "white" ? "black" : "white",
+      kingExhausted: exhausted?.type === "king",
     };
     setHistory((prev) => [...prev.slice(0, currentPly + 1), record]);
     setCurrentPly(currentPly + 1);
     setSelected(null);
     setHintMove(null);
     justMoved.current = true; // let the effect below play the move sound
+
+    if (dyingTimeout.current != null) window.clearTimeout(dyingTimeout.current);
+    if (exhausted) {
+      setDyingPiece({ ...exhausted, dying: true });
+      dyingTimeout.current = window.setTimeout(() => setDyingPiece(null), 900);
+    } else {
+      setDyingPiece(null);
+    }
   };
 
   // Play a suggested move (UCI). Resolves it to a legal MoveTarget so castling /
@@ -277,12 +312,13 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   // outside this sandbox. The proportionate fix is a confirm when
   // `history.length > 0`, which is not wired up yet.
   const resetTo = (definition: GameDefinition) => {
-    setStartBoard(parsePlacement(definition.starting_positions));
+    setStartBoard(seedStartingHp(parsePlacement(definition.starting_positions), definition.hpByType));
     setHistory([]);
     setCurrentPly(-1);
     setSelected(null);
     setPendingPromotion(null);
     setHintMove(null);
+    clearDying();
   };
 
   const handleGameChange = (id: string) => {
@@ -294,6 +330,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   const jumpTo = (ply: number) => {
     setCurrentPly(Math.max(-1, Math.min(history.length - 1, ply)));
     setSelected(null);
+    clearDying();
   };
 
   // ←/→ steps through history.
@@ -301,9 +338,11 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft") {
         setSelected(null);
+        clearDying();
         setCurrentPly((p) => Math.max(-1, p - 1));
       } else if (e.key === "ArrowRight") {
         setSelected(null);
+        clearDying();
         setCurrentPly((p) => Math.min(history.length - 1, p + 1));
       }
     };
@@ -312,6 +351,12 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   }, [history.length]);
 
   const handleSquareClick = (file: number, rank: number) => {
+    // Unlike checkmate/stalemate, king-exhaustion doesn't naturally empty every
+    // other piece's legal moves — block input explicitly once it's happened.
+    if (outcome === "kingExhausted") {
+      setSelected(null);
+      return;
+    }
     // Selected piece + legal target → make the move (and record it).
     const target = selected ? moveTargets.find((t) => t.file === file && t.rank === rank) : undefined;
     if (selected && target) {
@@ -373,7 +418,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
         >
           <Board
             position={toPlacement(board)}
-            pieces={board}
+            pieces={dyingPiece ? [...board, dyingPiece] : board}
             orientation={orientation}
             showCoordinates={showCoordinates}
             maxSquareSize={85}

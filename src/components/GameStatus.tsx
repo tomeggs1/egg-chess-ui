@@ -12,8 +12,15 @@ interface GameStatusProps {
   turn: PieceColor;
   /** Detected opening for the current position; null = off-book, undefined = hide the row (variants). */
   opening?: Opening | null;
-  /** Terminal/threat state for the side to move. */
-  outcome?: "check" | "checkmate" | "stalemate" | null;
+  /**
+   * Terminal/threat state for the side to move. "kingExhausted" (hit points
+   * only) is the one exception to "for the side to move" — the LOSER there is
+   * whoever just moved, the opposite of every other value here, since it's
+   * their own king that ran out of attacks. "hordeEliminated" (a kingless side,
+   * e.g. Horde's pawn army, out of legal moves) follows the same polarity as
+   * checkmate: the side to move has lost.
+   */
+  outcome?: "check" | "checkmate" | "stalemate" | "kingExhausted" | "hordeEliminated" | null;
 }
 
 /**
@@ -29,9 +36,15 @@ export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
       ? { text: `Checkmate — ${turn === "white" ? "Black" : "White"} wins`, color: COLOR_ERROR }
       : outcome === "stalemate"
         ? { text: "Stalemate — draw", color: TEXT_SECONDARY }
-        : outcome === "check"
-          ? { text: "Check", color: COLOR_ERROR }
-          : null;
+        : outcome === "kingExhausted"
+          // The loser here is whoever just moved — the opposite of checkmate's
+          // "turn" (the side to move), which already flipped past them.
+          ? { text: `King Exhausted — ${turn === "white" ? "White" : "Black"} wins`, color: COLOR_ERROR }
+          : outcome === "hordeEliminated"
+            ? { text: `Horde Eliminated — ${turn === "white" ? "Black" : "White"} wins`, color: COLOR_ERROR }
+            : outcome === "check"
+              ? { text: "Check", color: COLOR_ERROR }
+              : null;
 
   return (
     <GamePanel

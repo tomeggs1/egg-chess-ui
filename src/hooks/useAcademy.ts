@@ -4,6 +4,7 @@ import {
   fetchAcademySession,
   fetchAcademyOverview,
   fetchActiveAcademySession,
+  fetchPuzzleStats,
   requestAcademyHint,
   skipAcademyPuzzle,
   startAcademySession,
@@ -15,7 +16,21 @@ export const academyKeys = {
   overview: ["academy", "overview"] as const,
   activeSession: ["academy", "session", "active"] as const,
   session: (id: number) => ["academy", "session", id] as const,
+  stats: (difficulty?: number) => ["academy", "stats", difficulty ?? "auto"] as const,
 };
+
+/**
+ * The Puzzles tab of the Stats page. Omit difficulty to get the player's
+ * most-played (or Beginner) — the response says which one it resolved to.
+ */
+export function usePuzzleStats(difficulty?: number, enabled = true) {
+  return useQuery({
+    queryKey: academyKeys.stats(difficulty),
+    queryFn: () => fetchPuzzleStats(difficulty),
+    enabled,
+    staleTime: 30_000,
+  });
+}
 
 /**
  * The Academy dashboard. Returns all 55 themes plus the headline totals in one

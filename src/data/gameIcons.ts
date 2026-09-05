@@ -1,6 +1,7 @@
 import standardChessIcon from "../assets/images/standardChessIcon.png";
 import norooksChessIcon from "../assets/images/norook.webp";
 import hordeChessIcon from "../assets/images/Horde.png";
+import hpChessIcon from "../assets/images/hp-hearts/hp5-4-lg.png";
 
 /**
  * Built-in game icons, keyed by stable preset name. A game definition stores the
@@ -11,6 +12,7 @@ const PRESET_ICONS: Record<string, string> = {
   standard: standardChessIcon,
   "no-rooks": norooksChessIcon,
   horde: hordeChessIcon,
+  "hit-points": hpChessIcon,
 };
 
 const PRESET_PREFIX = "preset:";

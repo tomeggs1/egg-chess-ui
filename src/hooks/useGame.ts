@@ -8,6 +8,7 @@ import {
   offerDraw,
   resignGame,
   submitMove,
+  undoGame,
   type GameHint,
   type GameState,
   type SubmitMove,
@@ -21,7 +22,8 @@ export const gameKeys = {
 };
 
 /**
- * Never let the board go backwards.
+ * Never let the board go backwards — except when the server actually sent it
+ * backwards on purpose.
  *
  * Three writers race for this cache entry: the STOMP broadcast, the response to
  * your own move, and the reconnect refetch. They can land out of order — a bot
@@ -33,11 +35,19 @@ export const gameKeys = {
  * Ply count is the version number. Equal plies means something changed that
  * isn't a move (a draw offer, a resignation), so the newer state wins — except
  * that a finished game never reverts to an active one.
+ *
+ * Undo breaks the "moves only grow" assumption on purpose: it's the one
+ * mutation whose whole point is a shorter history. `undosUsed` ticking up is
+ * the signal that a shrink is real rather than a stale message — every genuine
+ * undo increments it, so a smaller move count paired with a higher undosUsed
+ * is accepted, and a smaller move count at the SAME undosUsed is still treated
+ * as a stale straggler and rejected as before.
  */
 function keepNewer(prev: GameState | undefined, next: GameState): GameState {
   if (!prev) return next;
-  if (next.moves.length < prev.moves.length) return prev;
-  if (next.moves.length === prev.moves.length && prev.status !== "ACTIVE" && next.status === "ACTIVE") {
+  const undone = next.undosUsed > prev.undosUsed;
+  if (!undone && next.moves.length < prev.moves.length) return prev;
+  if (!undone && next.moves.length === prev.moves.length && prev.status !== "ACTIVE" && next.status === "ACTIVE") {
     return prev;
   }
   return next;
@@ -168,6 +178,15 @@ export function useResign(id: string) {
   const queryClient = useQueryClient();
   return useMutation<GameState, Error, void>({
     mutationFn: () => resignGame(id),
+    onSuccess: (state) => queryClient.setQueryData(gameKeys.detail(id), state),
+  });
+}
+
+/** Take back the player's last move and the bot's reply to it (bot games only). */
+export function useUndo(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation<GameState, Error, void>({
+    mutationFn: () => undoGame(id),
     onSuccess: (state) => queryClient.setQueryData(gameKeys.detail(id), state),
   });
 }
