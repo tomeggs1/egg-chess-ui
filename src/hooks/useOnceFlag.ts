@@ -43,4 +43,6 @@ export function useOnceFlag(key: string): { seen: boolean; markSeen: () => void 
 export const ONCE_FLAGS = {
   /** The "hints and skips count as a loss" explainer, shown before the first hint or skip. */
   puzzleRatingHintCost: "puzzle-rating-hint-cost",
+  /** The HP-variant onboarding wizard, auto-shown the first time a player opens one of these games. */
+  hpOnboarding: "hp-onboarding",
 } as const;

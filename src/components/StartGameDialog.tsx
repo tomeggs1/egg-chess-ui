@@ -50,7 +50,7 @@ interface StartGameDialogProps {
 }
 
 const emptyForm = {
-  gameType: "standard",
+  gameType: "hit-points",
   timer: "10+0",
   opponentSubType: "friend",
   friendId: "",
@@ -64,7 +64,9 @@ const emptyForm = {
 // Bot games start from a different place than human ones: they're always casual
 // (the server refuses to rate them, since a fixed, endlessly repeatable opponent
 // would make the ladder meaningless), and untimed by default — there's no
-// opponent to keep waiting.
+// opponent to keep waiting. gameType is inherited from emptyForm ("hit-points"):
+// bots support HP chess via a dedicated engine, so there's no need to pin this
+// away from the human default.
 const botForm = { ...emptyForm, rated: false, timer: "unlimited" };
 
 const matchRatingFromOptions: Record<string, number | null> = {

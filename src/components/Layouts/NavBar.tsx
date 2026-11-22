@@ -17,6 +17,7 @@ import SignUpDialog from "../SignUpDialog";
 import LoginDialog from "../LoginDialog";
 import FriendsDialog from "../FriendsDialog";
 import BoardSettingsDialog from "../BoardSettingsDialog";
+import { FeedbackDialog } from "../FeedbackDialog";
 import { NotificationsBell, type NotificationTarget } from "../NotificationsBell";
 import { MessagesButton } from "../MessagesButton";
 import { useAuth } from "../../auth/AuthContext";
@@ -86,6 +87,7 @@ export default function NavBar() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [friendsTab, setFriendsTab] = useState<NotificationTarget>("friends");
   const [startGameOpen, setStartGameOpen] = useState(false);
   const [opponentType, setOpponentType] = useState<OpponentType>(OpponentType.HUMAN);
@@ -168,24 +170,34 @@ export default function NavBar() {
     setLoginOpen(false);
     setFriendsOpen(false);
     setBoardSettingsOpen(false);
+    setFeedbackOpen(false);
     setStartGameOpen(false);
     setSubmenu(null);
     setProfileAnchor(null);
     setGameOverride(null);
   }, [pathname]);
 
-  // Send the user to the public homepage, THEN clear the session.
+  // Clear the session, THEN send the user to the public homepage.
   //
-  // The order matters. The dashboard, history and Academy routes sit behind
-  // RequireAuth, which redirects to /noauth without a session. Clearing auth
-  // first re-renders the page we are still on, the guard fires, and it replaces
-  // the history entry with /noauth — beating the navigate below.
-  // Navigating first means the route is already the (unguarded) homepage when
-  // the auth state clears, so no guard ever runs. React batches both updates
-  // into one render, so there is no flash of the signed-out protected page.
+  // The order matters, and it flipped from "navigate, then clear" once
+  // HomePage itself started redirecting a signed-in visitor straight to
+  // /dashboard: navigating to "/" first used to be enough on its own (an
+  // unguarded route, so RequireAuth could never catch it mid-session-clear),
+  // but with that redirect in place it isn't terminal anymore — on whatever
+  // render still has the old isAuthenticated=true, HomePage immediately
+  // bounces back to /dashboard, and THAT route is the one RequireAuth guards.
+  // Clearing auth first means isAuthenticated is already false by the time
+  // HomePage (or RequireAuth) ever sees the new route, so neither fires.
   function handleLogout() {
-    navigate("/");
     logout();
+    // Deferred, not called inline: empirically, React Router does NOT land
+    // this navigate() in the same commit as logout()'s state update (tested —
+    // calling it right here, in either order relative to logout(), still lets
+    // RequireAuth see one more render of the still-current protected route
+    // with isAuthenticated already false, which fires ITS OWN redirect to
+    // /noauth first). Queuing this for the next tick lets that settle, then
+    // overwrites wherever it landed — so the final URL is always "/".
+    setTimeout(() => navigate("/", { replace: true }), 0);
   }
 
   /**
@@ -257,6 +269,10 @@ export default function NavBar() {
       subItems: [
         { label: "Daily Puzzle", to: "/puzzles/daily", icon: Icons.daily, iconColor: ACCENT_COOL },
         { label: "Puzzle Academy", to: "/puzzles/academy", icon: Icons.random, iconColor: ACCENT_COOL },
+        // HP puzzles reach players through the HP Chess Tutorial (under Learn
+        // Chess) now. The flat /puzzles/hp list is still routed and still the
+        // only view of all 70 with ratings and themes — it is kept for
+        // authoring, just not advertised in the nav.
       ],
     },
     {
@@ -267,6 +283,7 @@ export default function NavBar() {
       image: "learn",
       subItems: [
         { label: "Board Explorer", to: "/learn/board-explorer", icon: Icons.explore, iconColor: ACCENT_DECOR },
+        { label: "HP Chess Tutorial", to: "/learn/hp-tutorial", icon: Icons["hp-chess"], iconColor: ACCENT_DECOR },
       ],
     },
     {
@@ -287,6 +304,15 @@ export default function NavBar() {
       iconColor: ACCENT_PRIMARY,
     },
     { label: "Help & Support", to: "/help", icon: Icons.help, iconColor: ACCENT_PRIMARY },
+    {
+      label: "Send Feedback",
+      onClick: () => setFeedbackOpen(true),
+      icon: Icons.feedback,
+      iconColor: ACCENT_PRIMARY,
+    },
+    ...(player?.isAdmin
+      ? [{ label: "Admin", to: "/admin", icon: Icons.admin, iconColor: ACCENT_PRIMARY }]
+      : []),
     { label: "Log out", onClick: handleLogout, icon: Icons.logout, iconColor: ACCENT_PRIMARY },
   ];
 
@@ -640,6 +666,7 @@ export default function NavBar() {
       <StartGameDialog open={startGameOpen} onClose={() => setStartGameOpen(false)} opponentType={opponentType} />
       <FriendsDialog open={friendsOpen} onClose={() => setFriendsOpen(false)} initialTab={friendsTab} />
       <BoardSettingsDialog open={boardSettingsOpen} onClose={() => setBoardSettingsOpen(false)} />
+      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </Stack>
   );
 }

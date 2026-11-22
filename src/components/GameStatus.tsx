@@ -5,7 +5,14 @@ import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import type { PieceColor } from "../data/pieceThemes";
 import { uiPieceSrc } from "../data/pieceAssets";
 import type { Opening } from "../data/openings";
-import { COLOR_ERROR, SURFACE_BLACK, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+import { formatEvaluation, type EvaluationComponent } from "../board/evaluate";
+import { EvaluationBar } from "./EvaluationBar";
+import { COLOR_ERROR, COLOR_SUCCESS, SURFACE_BLACK, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
+
+/** Color a signed centipawn score — White-favoring green, Black-favoring red, level neutral. */
+function evaluationColor(scoreCp: number): string {
+  return scoreCp > 0 ? COLOR_SUCCESS : scoreCp < 0 ? COLOR_ERROR : TEXT_PRIMARY;
+}
 
 interface GameStatusProps {
   /** Whose turn it currently is. */
@@ -14,13 +21,26 @@ interface GameStatusProps {
   opening?: Opening | null;
   /**
    * Terminal/threat state for the side to move. "kingExhausted" (hit points
-   * only) is the one exception to "for the side to move" — the LOSER there is
-   * whoever just moved, the opposite of every other value here, since it's
-   * their own king that ran out of attacks. "hordeEliminated" (a kingless side,
+   * only) is the one exception to "for the side to move" — the loser isn't
+   * necessarily whoever just moved (Poison's once-per-round tick can kill
+   * EITHER color's king, not just the mover's own), so the caller passes the
+   * loser explicitly via `kingExhaustedWinner` rather than this component
+   * inferring it from `turn`'s polarity. "hordeEliminated" (a kingless side,
    * e.g. Horde's pawn army, out of legal moves) follows the same polarity as
    * checkmate: the side to move has lost.
    */
   outcome?: "check" | "checkmate" | "stalemate" | "kingExhausted" | "hordeEliminated" | null;
+  /** Required when outcome is "kingExhausted" — which color WON (the other color's king ran out of HP). */
+  kingExhaustedWinner?: PieceColor;
+  /**
+   * The eval function's named terms (see board/evaluate.ts's evaluateComponents),
+   * in CENTIPAWNS, signed from White's perspective. The total shown on the bar
+   * is their sum — computed here, not passed separately, so it can never drift
+   * from the breakdown underneath it. Undefined hides the whole section — only
+   * the standard game carries real piece values today (variant pieces fall
+   * back to 0).
+   */
+  evaluationComponents?: EvaluationComponent[];
 }
 
 /**
@@ -28,8 +48,12 @@ interface GameStatusProps {
  * component. It owns no state; the page passes current values and change
  * handlers.
  */
-export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
+export function GameStatus({ turn, opening, outcome, kingExhaustedWinner, evaluationComponents }: GameStatusProps) {
   const [expanded, setExpanded] = useState(true);
+  // The breakdown (one row per eval term) starts collapsed — just the bar and
+  // total are shown until the player asks for more.
+  const [evalExpanded, setEvalExpanded] = useState(false);
+  const evaluation = evaluationComponents?.reduce((sum, c) => sum + c.scoreCp, 0);
 
   const banner =
     outcome === "checkmate"
@@ -37,9 +61,10 @@ export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
       : outcome === "stalemate"
         ? { text: "Stalemate — draw", color: TEXT_SECONDARY }
         : outcome === "kingExhausted"
-          // The loser here is whoever just moved — the opposite of checkmate's
-          // "turn" (the side to move), which already flipped past them.
-          ? { text: `King Exhausted — ${turn === "white" ? "White" : "Black"} wins`, color: COLOR_ERROR }
+          ? {
+              text: `King Exhausted — ${kingExhaustedWinner === "white" ? "White" : "Black"} wins`,
+              color: COLOR_ERROR,
+            }
           : outcome === "hordeEliminated"
             ? { text: `Horde Eliminated — ${turn === "white" ? "Black" : "White"} wins`, color: COLOR_ERROR }
             : outcome === "check"
@@ -107,6 +132,59 @@ export function GameStatus({ turn, opening, outcome }: GameStatusProps) {
               </Typography>
             </Stack>
           </Stack>
+
+          {evaluation !== undefined && (
+            <Stack direction="column" sx={{ gap: 0.75 }}>
+              <Stack
+                direction="row"
+                role="button"
+                aria-expanded={evalExpanded}
+                onClick={() => setEvalExpanded((e) => !e)}
+                sx={{ alignItems: "center", justifyContent: "space-between", cursor: "pointer", userSelect: "none" }}
+              >
+                <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>
+                  <Typography variant="body2" sx={{ color: TEXT_SECONDARY }}>
+                    Evaluation
+                  </Typography>
+                  <ExpandMoreRoundedIcon
+                    sx={{
+                      fontSize: 18,
+                      color: TEXT_MUTED,
+                      transition: "transform 0.2s ease",
+                      transform: evalExpanded ? "rotate(0deg)" : "rotate(-90deg)",
+                    }}
+                  />
+                </Stack>
+                <Typography variant="body2" sx={{ color: evaluationColor(evaluation), fontWeight: 700 }}>
+                  {formatEvaluation(evaluation)}
+                </Typography>
+              </Stack>
+              <EvaluationBar scoreCp={evaluation} />
+
+              {/* The breakdown behind the number above — one row per term of
+                  the eval function, in the order evaluateComponents adds them,
+                  so it reads as a running total from Material down. Collapsed
+                  by default; the bar + total alone are the common case. */}
+              <Collapse in={evalExpanded}>
+                <Stack direction="column" sx={{ gap: 0.25, mt: 0.5 }}>
+                  {evaluationComponents?.map((component) => (
+                    <Stack
+                      key={component.label}
+                      direction="row"
+                      sx={{ alignItems: "center", justifyContent: "space-between" }}
+                    >
+                      <Typography variant="caption" sx={{ color: TEXT_MUTED }}>
+                        {component.label}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: evaluationColor(component.scoreCp) }}>
+                        {formatEvaluation(component.scoreCp)}
+                      </Typography>
+                    </Stack>
+                  ))}
+                </Stack>
+              </Collapse>
+            </Stack>
+          )}
 
           {opening && (
             <Stack direction="row" sx={{ alignItems: "baseline", justifyContent: "space-between", gap: 2 }}>

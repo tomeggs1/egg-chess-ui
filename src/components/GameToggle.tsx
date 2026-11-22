@@ -93,7 +93,7 @@ export function GameToggle<T extends string>({
     >
       {options.map((o, i) => {
         const selected = o.value === value;
-        const art = f.art[selected ? "primary" : "secondary"][disabled ? "disabled" : "default"];
+        const art = f.art[size][selected ? "primary" : "secondary"][disabled ? "disabled" : "default"];
         const first = i === 0;
         const last = i === options.length - 1;
         // The fill overlaps each cap it meets by 1px: at some sizes the layers

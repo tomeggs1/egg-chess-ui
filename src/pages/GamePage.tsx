@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { Box, CircularProgress, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress, IconButton, Stack, Typography } from "@mui/material";
 import { Board, SLIDE_MS } from "../board/Board";
 import { parsePlacement, reconcilePieceIds, type PlacedPiece } from "../board/fen";
-import { maxHpByType, withHp, exhaustedPieces, lastMoveExhaustion } from "../board/hp";
+import { maxHpByType, withHp, lastMoveExhaustion } from "../board/hp";
+import { elixirValidTargets } from "../board/elixir";
 import { type MoveTarget } from "../board/moves";
 import { PromotionPicker } from "../components/PromotionPicker";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PlayerBadge } from "../components/PlayerBadge";
+import { SmallIcon } from "../components/SmallIcon";
 import { PlayerAvatar } from "../components/PlayerAvatar";
 import { FramedAvatar } from "../components/FramedAvatar";
 import { GamePanel } from "../components/GamePanel";
 import { GameMovesPanel } from "../components/GameMovesPanel";
+import { PieceGroup, TrayDivider, materialValue } from "../components/PieceGroup";
+import { ElixirStore } from "../components/ElixirStore";
+import { PieceStatCard } from "../components/PieceStatCard";
+import { HpOnboardingWizard } from "../components/HpOnboardingWizard";
+import { type ElixirItemDef } from "../data/elixirItems";
 import { WinConfetti } from "../components/WinConfetti";
 import StartGameDialog from "../components/StartGameDialog";
 import { GameButton } from "../components/GameButton";
@@ -39,6 +46,8 @@ import { useGems, useInvalidateGems } from "../hooks/useGems";
 import type { XpAward } from "../api/xp";
 import { useFriends } from "../hooks/useFriends";
 import { useSound } from "../audio/SoundContext";
+import { useOnceFlag, ONCE_FLAGS } from "../hooks/useOnceFlag";
+import { Icon } from "../icons";
 import type { PieceColor, PieceType } from "../data/pieceThemes";
 import { OpponentType } from "../data/types";
 import { HINT_PER_LEVEL, gameHintWillCharge } from "../gems/prices";
@@ -51,10 +60,13 @@ import {
   ACCENT_BRIGHT,
   ACCENT_PRIMARY,
   BORDER_WIDTH,
+  ELIXIR,
+  FONT,
   RADIUS,
   RESULT_ACCENT,
   SURFACE_BLACK,
   SURFACE_BORDER,
+  TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from "../constants";
@@ -163,6 +175,29 @@ function LiveGame() {
 
   const [selected, setSelected] = useState<Square | null>(null);
   const [resignOpen, setResignOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const { seen: hasSeenOnboarding, markSeen: markOnboardingSeen } = useOnceFlag(ONCE_FLAGS.hpOnboarding);
+  // Mirrors the real isHpVariant computed below (after the loading/error
+  // guards) — duplicated here, defensively null-checked, because this effect
+  // has to sit above those guards along with every other hook in the
+  // component. Auto-opens once per device, for anyone viewing an HP-variant
+  // game (not gated on being a player — a spectator benefits from the same
+  // explainer). Closing (Skip, Done, or the corner close — HpOnboardingWizard
+  // funnels all three through the same onClose) marks it seen, which is what
+  // stops this from reopening on its own.
+  useEffect(() => {
+    if (!hasSeenOnboarding && state?.pieces.some((p) => p.currentHp != null)) {
+      setOnboardingOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSeenOnboarding, state]);
+  // Elixir Store: the item currently armed (awaiting target picks on the
+  // board) and the squares picked so far for it. `armedTargets` fills up to
+  // armed.targetCount, then the cast is ready to attach to the next move
+  // submitted — buying is a separate action from moving, but not a separate
+  // turn (locked elixir-item-set-v1 design).
+  const [armedItem, setArmedItem] = useState<ElixirItemDef | null>(null);
+  const [armedTargets, setArmedTargets] = useState<Square[]>([]);
   const [pendingPromotion, setPendingPromotion] = useState<{
     from: Square;
     to: Square;
@@ -244,12 +279,11 @@ function LiveGame() {
     prevPieces.current = board;
   }, [board]);
   // Pieces lost to their own HP exhaustion, over the whole game so far (not
-  // scoped to viewedPly — capturedByWhite/Black aren't either). Locked decision:
-  // shown the same as captures, in the opponent's tray, for now.
-  const exhausted = useMemo(
-    () => exhaustedPieces(state?.moves, state?.pieceHistory),
-    [state?.moves, state?.pieceHistory],
-  );
+  // scoped to viewedPly — capturedByWhite/Black aren't either) — the server's
+  // authoritative signal, not re-derived client-side. Locked decision: shown
+  // the same as captures, in the opponent's tray, for now.
+  const exhaustedWhite = state?.exhaustedWhite ?? [];
+  const exhaustedBlack = state?.exhaustedBlack ?? [];
 
   // A hint belongs to one position; the moment the game moves on it is stale.
   useEffect(() => {
@@ -463,8 +497,135 @@ function LiveGame() {
     else play("move");
   };
 
+  // Finalized once armedTargets fills to armed.targetCount (0 targets means
+  // it's ready the instant it's armed) — attached to whatever move gets
+  // submitted next, then cleared.
+  const readyCast =
+    armedItem && armedTargets.length >= armedItem.targetCount
+      ? {
+          itemCode: armedItem.code,
+          target1File: armedTargets[0]?.file,
+          target1Rank: armedTargets[0]?.rank,
+          target2File: armedTargets[1]?.file,
+          target2Rank: armedTargets[1]?.rank,
+        }
+      : null;
+
+  const clearArmed = () => {
+    setArmedItem(null);
+    setArmedTargets([]);
+  };
+
+  const handleArmItem = (item: ElixirItemDef) => {
+    // Clicking the already-armed item again cancels it, rather than re-arming
+    // from scratch with any targets already picked kept around confusingly.
+    if (armedItem?.code === item.code) {
+      clearArmed();
+      return;
+    }
+    setArmedItem(item);
+    setArmedTargets([]);
+    setSelected(null); // arming supersedes any in-progress move selection
+  };
+
+  // Squares the armed item's NEXT pick may legally land on — drives both the
+  // board's valid/dim highlighting and handleSquareClick's own validation
+  // below (see elixirValidTargets's doc comment for why they must agree).
+  const armedValidTargets = useMemo(() => {
+    if (!armedItem || !myColor || armedTargets.length >= armedItem.targetCount) return [];
+    return elixirValidTargets(
+      armedItem,
+      board,
+      myColor,
+      myColor === "white" ? exhaustedWhite : exhaustedBlack,
+      armedTargets,
+      state?.boardWidth ?? 8,
+      state?.boardHeight ?? 8,
+    );
+  }, [armedItem, armedTargets, board, myColor, exhaustedWhite, exhaustedBlack, state?.boardWidth, state?.boardHeight]);
+
+  const myKing = myColor ? board.find((p) => p.color === myColor && p.type === "king") : undefined;
+
+  // Royal Remedy has no explicit target (it's always your own king) — show
+  // it "picked" the instant it's armed, purely as display: armedTargets
+  // itself stays empty, since the item's real targetCount is 0 and readyCast
+  // must not send a target1File/Rank it isn't expecting.
+  const displayPickedSquares =
+    armedItem?.code === "ROYAL_REMEDY" && myKing
+      ? [{ file: myKing.file, rank: myKing.rank }]
+      : armedTargets;
+
+  const kingIsFullHp = myKing?.currentHp != null && myKing.maxHp != null && myKing.currentHp >= myKing.maxHp;
+  // Revive has nothing to target unless at least one of my own exhausted
+  // pieces still has an empty home square to come back to — same "empty
+  // square" check elixirValidTargets' own REVIVE case uses.
+  const myExhausted = myColor === "white" ? exhaustedWhite : exhaustedBlack;
+  const canRevive = myExhausted.some((e) => {
+    const home = parseSquare(e.homeSquare);
+    return !board.some((p) => p.file === home.file && p.rank === home.rank);
+  });
+  // Extra per-item gates beyond cost/turn/other-armed: Royal Remedy has
+  // nothing to restore once the king's already at full HP, and Revive has
+  // nothing to target without an exhausted piece whose home is free.
+  const isElixirItemUnavailable = (item: ElixirItemDef) => {
+    if (item.code === "ROYAL_REMEDY") return !!kingIsFullHp;
+    if (item.code === "REVIVE") return !canRevive;
+    return false;
+  };
+
+  // Revive's targets are all EMPTY squares (an exhausted piece's own home) —
+  // without a preview, a valid square just looks like nothing's there. One
+  // ghost per exhausted piece whose home is currently a valid or picked
+  // target; Board only actually draws it where the square is empty.
+  const reviveGhosts =
+    armedItem?.code === "REVIVE" && myColor
+      ? (myColor === "white" ? exhaustedWhite : exhaustedBlack)
+          .map((e) => ({ ...parseSquare(e.homeSquare), color: myColor, type: e.code as PieceType }))
+          .filter(
+            (g) =>
+              armedValidTargets.some((s) => s.file === g.file && s.rank === g.rank) ||
+              armedTargets.some((s) => s.file === g.file && s.rank === g.rank),
+          )
+      : [];
+
+  // No isHpVariant guard needed — armedItem is only ever set via ElixirStore,
+  // which only renders in an HP-variant game to begin with.
+  const elixirTargeting = armedItem
+    ? { validSquares: armedValidTargets, pickedSquares: displayPickedSquares, ghostPieces: reviveGhosts }
+    : null;
+
+  // Board Effects (elixir phase 2's square-targeted items) — part of the game
+  // state itself, shown whether or not an item is currently armed, same as a
+  // piece's own HP/enchantment badges.
+  const boardEffectsForBoard = (state?.boardEffects ?? []).map((e) => ({
+    ...parseSquare(e.square),
+    code: e.code,
+    turnsRemaining: e.turnsRemaining,
+  }));
+
+  // Piece stat card: the currently move-selected piece, shown in the sidebar
+  // (see prototypes/piece-hover-info.html) — never while an item is armed,
+  // since that's a different selection mechanism with its own sidebar status
+  // line already, and showing both would compete for the same space.
+  // currentHp != null is itself the isHpVariant gate — a non-HP game never
+  // has it set, same signal Board.tsx's own heart badge already reads.
+  const selectedPiece =
+    selected && !armedItem ? board.find((p) => p.file === selected.file && p.rank === selected.rank) : undefined;
+  const showPieceStatCard = selectedPiece != null && selectedPiece.currentHp != null;
+
   const handleSquareClick = (file: number, rank: number) => {
     if (!state || !isMyTurn || !atLive) return;
+
+    // Target-picking for an armed item takes priority over normal move
+    // selection — the next click(s) fill its targets rather than
+    // selecting/moving a piece, until it has as many as it needs. Only a
+    // square the board is showing as a valid pick is accepted — anything
+    // else is a no-op, not a silently-recorded bad target.
+    if (armedItem && armedTargets.length < armedItem.targetCount) {
+      if (!armedValidTargets.some((s) => s.file === file && s.rank === rank)) return;
+      setArmedTargets((prev) => [...prev, { file, rank }]);
+      return;
+    }
 
     if (selected) {
       const matches = state.legalMoves.filter(
@@ -486,8 +647,10 @@ function LiveGame() {
           toFile: file,
           toRank: rank,
           promotion: only.promotion ?? undefined,
+          ...(readyCast ?? {}),
         });
         setSelected(null);
+        clearArmed();
         return;
       }
     }
@@ -511,7 +674,9 @@ function LiveGame() {
       toFile: pp.to.file,
       toRank: pp.to.rank,
       promotion: type,
+      ...(readyCast ?? {}),
     });
+    clearArmed();
     setPendingPromotion(null);
   };
 
@@ -552,17 +717,29 @@ function LiveGame() {
   // quiet "+XP" line survives any later refetch of the finished game.
   const xpAwardFor = (c: PieceColor) => (c === "white" ? settleXp?.white ?? null : settleXp?.black ?? null);
   const clockMsFor = (c: PieceColor) => (c === "white" ? state.whiteMs : state.blackMs);
-  // Pieces a player has captured (their opponent's, so rendered in the opposite
-  // color) — plus, for now, the opponent's own pieces lost to HP exhaustion,
-  // shown the same way (see exhausted's own doc comment).
-  const capturedFor = (c: PieceColor) =>
-    c === "white"
-      ? [...state.capturedByWhite, ...exhausted.black]
-      : [...state.capturedByBlack, ...exhausted.white];
-  // Net material for a side: value of its captures minus the opponent's. Positive
-  // means that side is up; only the leading side shows a "+N" badge.
+  const elixirFor = (c: PieceColor) => (c === "white" ? state.elixirWhite : state.elixirBlack);
+  // Pieces a player has genuinely captured (their opponent's, rendered in the
+  // opponent's own color) — real captures only. Exhausted pieces are NOT
+  // merged in here: nobody captured them, so counting them toward this
+  // player's material tray/advantage would credit a capture that didn't
+  // happen. They're shown separately, in the owner's own row (below).
+  const capturedFor = (c: PieceColor) => (c === "white" ? state.capturedByWhite : state.capturedByBlack);
+  // This side's own pieces lost to their own HP exhaustion — Option A
+  // self-removal, not a capture. Shown in the OWNER's row, not the
+  // opponent's, since nobody on the other side did anything to cause it.
+  const exhaustedFor = (c: PieceColor) => (c === "white" ? exhaustedWhite : exhaustedBlack).map((e) => e.code);
+  // Net material for a side: value of its genuine captures minus the
+  // opponent's. Positive means that side is up; only the leading side shows a
+  // "+N" badge.
   const advantageFor = (c: PieceColor) =>
     materialValue(capturedFor(c)) - materialValue(capturedFor(c === "white" ? "black" : "white"));
+  // Captions ("Captured" / "Exhausted") only mean anything where exhaustion is
+  // possible at all — a non-HP game has no exhausted category to disambiguate
+  // "Captured" from, so the caption (and the whole exhausted slot) is omitted
+  // there entirely, not just hidden empty. currentHp is present (non-null) on
+  // every piece only in an HP game, regardless of whether anything has
+  // exhausted yet.
+  const isHpVariant = state.pieces.some((p) => p.currentHp != null);
   const over = state.status !== "ACTIVE";
   const started = state.moves.length > 0; // clocks don't run until the first move
 
@@ -590,6 +767,9 @@ function LiveGame() {
             rating={ratingFor(topColor)}
             ratingChange={ratingChangeFor(topColor)}
             captured={capturedFor(topColor)}
+            exhausted={exhaustedFor(topColor)}
+            isHpVariant={isHpVariant}
+            elixir={elixirFor(topColor)}
             advantage={advantageFor(topColor)}
             clockMs={clockMsFor(topColor)}
             color={topColor}
@@ -608,12 +788,19 @@ function LiveGame() {
               }
               selectedSquare={selected}
               moveTargets={moveTargets}
+              elixirTargeting={elixirTargeting}
+              boardEffects={boardEffectsForBoard}
               checkSquare={checkSquare}
               lastMove={lastMove}
               outcomeAccent={boardAccent}
               onSquareClick={handleSquareClick}
               canDragFrom={(file, rank) =>
-                isMyTurn && atLive && board.some((p) => p.file === file && p.rank === rank && p.color === myColor)
+                isMyTurn &&
+                atLive &&
+                // Still picking an armed item's targets: clicks (not drags) are
+                // the only accepted input until it's ready — see handleSquareClick.
+                !(armedItem && armedTargets.length < armedItem.targetCount) &&
+                board.some((p) => p.file === file && p.rank === rank && p.color === myColor)
               }
             />
             {pendingPromotion && (
@@ -633,6 +820,9 @@ function LiveGame() {
             rating={ratingFor(bottomColor)}
             ratingChange={ratingChangeFor(bottomColor)}
             captured={capturedFor(bottomColor)}
+            exhausted={exhaustedFor(bottomColor)}
+            isHpVariant={isHpVariant}
+            elixir={elixirFor(bottomColor)}
             advantage={advantageFor(bottomColor)}
             clockMs={clockMsFor(bottomColor)}
             color={bottomColor}
@@ -643,11 +833,39 @@ function LiveGame() {
 
         <Stack
           direction="column"
-          sx={{ flexShrink: 0, width: { xs: "100%", md: 320 }, gap: 2, height: { md: "100%" }, minHeight: 0 }}
+          sx={{
+            position: "relative",
+            flexShrink: 0,
+            width: { xs: "100%", md: 320 },
+            gap: 2,
+            height: { md: "100%" },
+            minHeight: 0,
+          }}
         >
-          <GamePanel inset={2} surface={SURFACE_BLACK} sx={{ borderRadius: 0, textAlign: "center" }}>
-            <StatusLine state={state} myColor={myColor} isMyTurn={isMyTurn} />
-          </GamePanel>
+          <Box sx={{ position: "relative" }}>
+            <GamePanel inset={2} surface={SURFACE_BLACK} sx={{ borderRadius: 0, textAlign: "center" }}>
+              <StatusLine state={state} myColor={myColor} isMyTurn={isMyTurn} />
+            </GamePanel>
+            {/* Reopens the same walkthrough the first-visit auto-show uses —
+                see HpOnboardingWizard and the effect above that triggers it. */}
+            {isHpVariant && (
+              <IconButton
+                aria-label="How to play"
+                onClick={() => setOnboardingOpen(true)}
+                size="small"
+                sx={{
+                  position: "absolute",
+                  top: 4,
+                  right: 4,
+                  padding: 0.5,
+                  color: TEXT_MUTED,
+                  "&:hover": { color: TEXT_PRIMARY },
+                }}
+              >
+                <Icon name="help" fontSize="small" />
+              </IconButton>
+            )}
+          </Box>
 
           <GameMovesPanel
             moves={state.moves}
@@ -655,6 +873,18 @@ function LiveGame() {
             onSelect={setViewedPly}
             standard={state.gameDefinitionId === "standard"}
           />
+
+          {isHpVariant && !over && myColor && (
+            <ElixirStore
+              balance={elixirFor(myColor)}
+              disabled={!isMyTurn}
+              armed={armedItem}
+              armedTargetsPicked={armedTargets.length}
+              isItemUnavailable={isElixirItemUnavailable}
+              onArm={handleArmItem}
+              onCancelArm={clearArmed}
+            />
+          )}
 
           {!over && myColor && (
             <GameControls
@@ -691,6 +921,7 @@ function LiveGame() {
               // it's my turn again, and only after the bot has actually replied
               // to something — the bot's own opening move alone isn't undoable.
               undoDisabled={!isMyTurn || state.moves.length < 2}
+              armed={!!armedItem}
             />
           )}
           {over && (
@@ -882,6 +1113,37 @@ function LiveGame() {
               )}
             </Box>
           )}
+
+          {/* Piece stat card: a sibling of the panels above, positioned OUT of
+              their flow (absolute) so opening/closing it never reflows the
+              move list / Elixir Shop / controls, and vertically centered in
+              the sidebar's own box — never the board. See
+              prototypes/piece-hover-info.html for the interaction this backs. */}
+          {showPieceStatCard && selectedPiece && (
+            <>
+              <Box
+                onClick={() => setSelected(null)}
+                sx={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(0,0,0,.55)",
+                  zIndex: 29,
+                }}
+              />
+              <Box
+                sx={{
+                  position: "absolute",
+                  top: "50%",
+                  left: 0,
+                  right: 0,
+                  transform: "translateY(-50%)",
+                  zIndex: 30,
+                }}
+              >
+                <PieceStatCard piece={selectedPiece} onClose={() => setSelected(null)} />
+              </Box>
+            </>
+          )}
         </Stack>
       </Stack>
 
@@ -905,6 +1167,14 @@ function LiveGame() {
         onCancel={() => setResignOpen(false)}
       />
 
+      <HpOnboardingWizard
+        open={onboardingOpen}
+        onClose={() => {
+          setOnboardingOpen(false);
+          markOnboardingSeen();
+        }}
+      />
+
       {/* Rematch: re-challenge the opponent, reusing the start-game flow (timer /
           rated / color), pre-targeted to them. */}
       <StartGameDialog
@@ -924,6 +1194,9 @@ function PlayerRow({
   rating,
   ratingChange,
   captured,
+  exhausted,
+  isHpVariant,
+  elixir,
   advantage,
   clockMs,
   color,
@@ -935,8 +1208,19 @@ function PlayerRow({
   rating: number;
   /** Signed rating delta from this game; null while active / casual. */
   ratingChange: number | null;
-  /** Codes of the opponent's pieces this player has captured. */
+  /** Codes of the opponent's pieces this player has genuinely captured. */
   captured: string[];
+  /** Codes of this side's OWN pieces lost to their own HP exhaustion. */
+  exhausted: string[];
+  /**
+   * Whether HP exists in this game at all — gates the "Captured"/"Exhausted"
+   * captions and the exhausted slot entirely. A non-HP game has no exhausted
+   * category to disambiguate from, so none of that renders there; it isn't
+   * just hidden when empty, it's structurally absent.
+   */
+  isHpVariant: boolean;
+  /** This side's current elixir balance. Rendered only when isHpVariant. */
+  elixir: number;
   /** Net material for this side; a positive value shows as a "+N" badge. */
   advantage: number;
   /** Remaining clock in ms, or null if untimed. */
@@ -946,6 +1230,7 @@ function PlayerRow({
   /** Whether this clock is actively counting down (turn + game in motion). */
   clockRunning: boolean;
 }) {
+  const opponentColor: PieceColor = color === "white" ? "black" : "white";
   return (
     <Stack
       direction="row"
@@ -959,83 +1244,57 @@ function PlayerRow({
         border: `1px solid ${toMove ? ACCENT_BRIGHT : SURFACE_BORDER}`,
       }}
     >
-      {/* Left: avatar + name + rating (same badge used across the app), with the
-          settled rating delta beside it once the game is rated and over. */}
-      <Stack direction="row" sx={{ alignItems: "center", gap: 1, minWidth: 0 }}>
-        <PlayerBadge username={username} avatarKey={avatarKey} rating={rating} size={40} rim sx={{ minWidth: 0 }} />
-        {ratingChange != null && (
-          <Typography
-            sx={{
-              flexShrink: 0,
-              fontWeight: 700,
-              fontSize: "0.85rem",
-              fontVariantNumeric: "tabular-nums",
-              color: ratingChange >= 0 ? COLOR_SUCCESS : COLOR_ERROR,
-            }}
-          >
-            {ratingChange >= 0 ? `+${ratingChange}` : ratingChange}
-          </Typography>
+      {/* Left zone: avatar/name/rating/delta block, PLUS elixir (HP games only)
+          20px to the right of that WHOLE block — its own non-space-between
+          Stack so that 20px is measured from the block's actual end, not
+          stretched apart by this row's own space-between. */}
+      <Stack direction="row" sx={{ alignItems: "center" }}>
+        <Stack direction="row" sx={{ alignItems: "center", gap: 1, minWidth: 0 }}>
+          <PlayerBadge username={username} avatarKey={avatarKey} rating={rating} size={40} rim sx={{ minWidth: 0 }} />
+          {ratingChange != null && (
+            <Typography
+              sx={{
+                flexShrink: 0,
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                fontVariantNumeric: "tabular-nums",
+                color: ratingChange >= 0 ? COLOR_SUCCESS : COLOR_ERROR,
+              }}
+            >
+              {ratingChange >= 0 ? `+${ratingChange}` : ratingChange}
+            </Typography>
+          )}
+        </Stack>
+        {isHpVariant && (
+          <Stack direction="row" sx={{ alignItems: "center", gap: 0.5, ml: "20px", flexShrink: 0 }}>
+            <SmallIcon name="elixir" size={24} />
+            <Typography
+              sx={{
+                fontFamily: FONT.numeric,
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                fontVariantNumeric: "tabular-nums",
+                color: ELIXIR.text,
+              }}
+            >
+              {elixir}
+            </Typography>
+          </Stack>
         )}
       </Stack>
 
-      {/* Right: captured pieces pinned next to the mock timer. */}
-      <Stack direction="row" sx={{ alignItems: "center", gap: 2, flexShrink: 0 }}>
-        <CapturedStrip codes={captured} advantage={advantage} color={color === "white" ? "black" : "white"} />
+      {/* Right: captured (+ exhausted, HP games only) pinned next to the clock. */}
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, flexShrink: 0 }}>
+        <PieceGroup
+          codes={captured}
+          color={opponentColor}
+          advantage={advantage}
+          label={isHpVariant ? "Captured" : undefined}
+        />
+        {isHpVariant && captured.length > 0 && exhausted.length > 0 && <TrayDivider />}
+        {isHpVariant && <PieceGroup codes={exhausted} color={color} label="Exhausted" />}
         {clockMs !== null && <Clock ms={clockMs} running={clockRunning} color={color} active={toMove} />}
       </Stack>
-    </Stack>
-  );
-}
-
-// Piece order (high → low value) for a tidy captured display.
-const CAPTURE_ORDER: Record<string, number> = { queen: 5, rook: 4, bishop: 3, knight: 2, pawn: 1 };
-
-// Standard relative piece values for the material-advantage badge.
-const PIECE_VALUE: Record<string, number> = { queen: 9, rook: 5, bishop: 3, knight: 3, pawn: 1 };
-const materialValue = (codes: string[]) => codes.reduce((sum, c) => sum + (PIECE_VALUE[c] ?? 0), 0);
-
-function CapturedStrip({ codes, advantage, color }: { codes: string[]; advantage: number; color: PieceColor }) {
-  if (codes.length === 0) return null;
-  const sorted = [...codes].sort((a, b) => (CAPTURE_ORDER[b] ?? 0) - (CAPTURE_ORDER[a] ?? 0));
-  // Group consecutive same-type pieces: stacked tightly within a group, with a
-  // clear gap between different types (as in the board explorer).
-  const groups: string[][] = [];
-  for (const c of sorted) {
-    const last = groups[groups.length - 1];
-    if (last && last[0] === c) last.push(c);
-    else groups.push([c]);
-  }
-  return (
-    <Stack
-      direction="row"
-      sx={{ alignItems: "center", flexWrap: "nowrap", columnGap: 0.5, rowGap: 0.25, maxWidth: 250 }}
-    >
-      {groups.map((group, gi) => (
-        <Box key={gi} sx={{ display: "flex", alignItems: "center" }}>
-          {group.map((code, i) => (
-            <Box
-              key={i}
-              component="img"
-              src={uiPieceSrc(color, code as PieceType)}
-              alt={code}
-              sx={{ height: 20, width: "auto", ml: i === 0 ? 0 : "-13px" }}
-            />
-          ))}
-        </Box>
-      ))}
-      {advantage > 0 && (
-        <Typography
-          sx={{
-            ml: 0.5,
-            color: TEXT_SECONDARY,
-            fontSize: "0.8rem",
-            fontWeight: 600,
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          +{advantage}
-        </Typography>
-      )}
     </Stack>
   );
 }
@@ -1130,6 +1389,7 @@ function GameControls({
   onUndo,
   undoPending,
   undoDisabled,
+  armed,
 }: {
   versusBot: boolean;
   onHint: () => void;
@@ -1146,6 +1406,8 @@ function GameControls({
   onUndo: () => void;
   undoPending: boolean;
   undoDisabled: boolean;
+  /** An elixir item is armed — only the board and its own Cancel are live. */
+  armed?: boolean;
 }) {
   // Sound is the one channel that costs no gaze, which is the whole problem
   // here — the player is looking at the board, not at this panel.
@@ -1229,7 +1491,7 @@ function GameControls({
           id="hint"
           variant="secondary"
           onClick={onHint}
-          disabled={hintDisabled || hintPending || hintLevel >= 2}
+          disabled={hintDisabled || hintPending || hintLevel >= 2 || armed}
           sx={{ flex: 1 }}
         >
           {hintLevel >= 2 ? "Hint shown" : hintPending ? "…" : hintLevel === 1 ? "Hint: Move" : "Hint"}
@@ -1241,7 +1503,7 @@ function GameControls({
         <GameButton
           id="offer-draw"
           variant="secondary"
-          disabled={drawOfferedByMe}
+          disabled={drawOfferedByMe || armed}
           onClick={onOfferDraw}
           sx={{ flex: 1 }}
         >
@@ -1257,7 +1519,7 @@ function GameControls({
           id="undo"
           variant="secondary"
           onClick={onUndo}
-          disabled={undoDisabled || undoPending}
+          disabled={undoDisabled || undoPending || armed}
           sx={{ flex: 1 }}
         >
           {undoPending ? "…" : "Undo"}
@@ -1266,7 +1528,7 @@ function GameControls({
       {/* Danger tints the label only, and it is secondary because it has to be:
           no red clears AA on the gilt fill. The real guard is the confirmation
           this opens, where Cancel holds the primary. */}
-      <GameButton id="resign" variant="secondary" danger onClick={onResign} sx={{ flex: 1 }}>
+      <GameButton id="resign" variant="secondary" danger onClick={onResign} disabled={armed} sx={{ flex: 1 }}>
         Resign
       </GameButton>
     </Stack>

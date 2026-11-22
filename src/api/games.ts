@@ -12,15 +12,52 @@ export interface WireMove {
 }
 
 /**
+ * One active Enchantment-category elixir effect on a piece (mirrors
+ * ActiveEnchantmentDto on the service). `turnsRemaining` is null for Sword/
+ * Shield/Vengeance — those wait indefinitely for their one trigger rather
+ * than expiring on a clock — and counts down for Ward/Immunity.
+ */
+export interface ActiveEnchantmentDto {
+  code: string;
+  turnsRemaining: number | null;
+}
+
+/**
  * One piece's full state (mirrors PieceStateDto on the service). `square` is
  * algebraic ("e4"). `currentHp` is null for a piece with unlimited attacks
- * (any non-HP game) — hit points phase 1.
+ * (any non-HP game) — hit points phase 1. `enchantments` is always empty
+ * outside an HP-variant game, same as `currentHp` being null.
  */
 export interface PieceStateDto {
   square: string;
   code: string;
   color: "white" | "black";
   currentHp: number | null;
+  enchantments: ActiveEnchantmentDto[];
+}
+
+/**
+ * One active Board-Effect-category elixir effect on a SQUARE, not a piece
+ * (mirrors BoardEffectStateDto on the service) — unlike an Enchantment, this
+ * has to persist on an EMPTY square, waiting for something to step onto it.
+ * `turnsRemaining` is null only for Healing Rune, which waits for its one
+ * trigger rather than expiring on a clock.
+ */
+export interface BoardEffectStateDto {
+  square: string;
+  code: string;
+  turnsRemaining: number | null;
+}
+
+/**
+ * A piece removed by its own hit-point exhaustion rather than capture (mirrors
+ * ExhaustedPieceDto on the service). `homeSquare` is where the piece started
+ * the game — Revive's eventual placement target, not where it exhausted.
+ */
+export interface ExhaustedPieceDto {
+  code: string;
+  color: "white" | "black";
+  homeSquare: string;
 }
 
 /** Full live-game state (mirrors GameStateResponse on the service). */
@@ -73,9 +110,28 @@ export interface GameState {
   serverNow: number; // server epoch ms the clocks were computed at
   capturedByWhite: string[]; // black piece codes White has captured
   capturedByBlack: string[]; // white piece codes Black has captured
+  /**
+   * White's/Black's own pieces lost to their own hit-point exhaustion rather
+   * than capture — empty for every non-HP game. Distinct from capturedByWhite/
+   * capturedByBlack: nobody captured these, they spent their last attack.
+   */
+  exhaustedWhite: ExhaustedPieceDto[];
+  exhaustedBlack: ExhaustedPieceDto[];
+  /**
+   * Each side's current elixir balance — derived server-side (+1 per own
+   * turn, capped at 10, minus any item cast that turn; item casting isn't
+   * wired up yet, so this is currently just turn count capped at 10). Always
+   * 0 for a non-HP game — gate display on isHpVariant, not on this being
+   * non-zero, same as exhaustedWhite/Black.
+   */
+  elixirWhite: number;
+  elixirBlack: number;
   placements: string[]; // placement after each ply; [0] = start (for move review)
   /** Every piece's full state in the current position (hit points phase 1). */
   pieces: PieceStateDto[];
+  /** Elixir phase 2: every active Board Effect in the current position, keyed
+   *  by square rather than by piece. Always empty for a non-HP game. */
+  boardEffects: BoardEffectStateDto[];
   /** Every piece's full state after each ply; [0] = start, mirrors `placements`. */
   pieceHistory: PieceStateDto[][];
   moves: WireMove[];
@@ -104,6 +160,17 @@ export interface SubmitMove {
   toFile: number;
   toRank: number;
   promotion?: string;
+  /**
+   * An elixir item cast to attach to this move — buying is a separate action
+   * from moving, but rides along on the same turn's move submission (mirrors
+   * the locked "nullable columns on GameMove" backend design). `itemCode` is
+   * an ElixirItem name (e.g. "MEND"); target2 is only used by Transfusion.
+   */
+  itemCode?: string;
+  target1File?: number;
+  target1Rank?: number;
+  target2File?: number;
+  target2Rank?: number;
 }
 
 /** A single row in a game-history list (mirrors GameSummaryResponse on the service). */

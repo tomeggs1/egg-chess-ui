@@ -5,6 +5,19 @@ import { edgeColor } from "../board/edgeColor";
 import { parsePlacement, toPlacement, type PlacedPiece } from "../board/fen";
 import { seedStartingHp } from "../board/hp";
 import {
+  accrueElixir,
+  applyItem,
+  costOf,
+  tickBoardEffects,
+  tickEnchantments,
+  validTargetsFor,
+  type BoardEffectMap,
+  type ExhaustedPieceLocal,
+} from "../board/elixirEngine";
+import { evaluateComponents } from "../board/evaluate";
+import { ElixirStore } from "../components/ElixirStore";
+import type { ElixirItemDef } from "../data/elixirItems";
+import {
   generateMoves,
   generateCastling,
   generateEnPassant,
@@ -30,6 +43,12 @@ import { findOpening } from "../data/openings";
 import { useSound } from "../audio/SoundContext";
 import { TEXT_PRIMARY, TEXT_SECONDARY } from "../constants";
 import ExplorerEmblem from "../assets/images/board-explorer-large.webp";
+
+// Stable empty board-effects map for the pre-first-move (-1) position — a
+// module-level constant, not `new Map()` inline, so it's the same reference
+// every render and doesn't spuriously invalidate memoized values that key off it.
+const EMPTY_BOARD_EFFECTS: BoardEffectMap = new Map();
+const EMPTY_EXHAUSTED: ExhaustedPieceLocal[] = [];
 
 /**
  * Board Explorer — render and experiment with the board outside of real games.
@@ -70,6 +89,11 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   } | null>(null);
   // Whether to draw the top suggested moves as arrows on the board.
   const [showArrows, setShowArrows] = useState(false);
+  // Elixir: the item currently armed (awaiting target picks), and the
+  // targets picked so far. Cleared whenever a move/cast is committed, reset,
+  // or a different item is armed — mirrors GamePage's own armedItem/armedTargets.
+  const [armedItem, setArmedItem] = useState<ElixirItemDef | null>(null);
+  const [armedTargets, setArmedTargets] = useState<{ file: number; rank: number }[]>([]);
   // Hit points phase 1: the piece the LATEST move exhausted, held on the board
   // for its removal effect's duration before actually disappearing. Unlike the
   // live game this doesn't need ply-snapshot diffing — commitMove already gets
@@ -115,6 +139,23 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
   // Highlight the from/to of the move that produced the viewed position.
   const lastMove =
     currentPly < 0 ? null : { from: history[currentPly].from, to: history[currentPly].to };
+  // Elixir balances at the viewed ply (0/0 before any move — see commitMove).
+  const elixir = currentPly < 0 ? { white: 0, black: 0 } : history[currentPly].elixir;
+  // Board Effects (Poison/Barricade/Quicksand/Sanctuary/Healing Rune) active
+  // at the viewed ply — same per-ply snapshot shape as `elixir`.
+  const boardEffects: BoardEffectMap = currentPly < 0 ? EMPTY_BOARD_EFFECTS : history[currentPly].boardEffects;
+  // Board.tsx's own array shape, converted from the Map once per render.
+  const boardEffectsForBoard = useMemo(() => {
+    const out: { file: number; rank: number; code: string; turnsRemaining: number | null }[] = [];
+    for (const [key, effects] of boardEffects) {
+      const [file, rank] = key.split(",").map(Number);
+      for (const e of effects) out.push({ file, rank, code: e.code, turnsRemaining: e.turnsRemaining });
+    }
+    return out;
+  }, [boardEffects]);
+  // Elixir (Revive): pieces still eligible to come back, at the viewed ply —
+  // same per-ply snapshot shape as `elixir`/`boardEffects`.
+  const exhaustedPieces: ExhaustedPieceLocal[] = currentPly < 0 ? EMPTY_EXHAUSTED : history[currentPly].exhausted;
 
   // Detected opening — standard game only (undefined hides the row for variants).
   const opening = useMemo(
@@ -131,6 +172,14 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     return map;
   }, [game]);
 
+  // The eval function's named terms (see src/board/evaluate.ts) — exposed here
+  // to see each one work, and to grow a term at a time (pawn structure, king
+  // safety, mobility, ...) without a separate "total" to keep in sync.
+  const evaluationComponents = useMemo(
+    () => evaluateComponents(board, defs, turn, boardEffects, elixir),
+    [board, defs, turn, boardEffects, elixir],
+  );
+
   // Legal targets for a given piece (movement + en passant + castling, then
   // filtered so they don't leave the mover's own king in check).
   const legalTargetsFor = useCallback(
@@ -138,7 +187,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       const startAt = startPieces.find((s) => s.file === piece.file && s.rank === piece.rank);
       const isInitial = !!startAt && startAt.color === piece.color && startAt.type === piece.type;
       const def = defs.get(piece.type);
-      const targets = generateMoves(board, piece, defs, isInitial);
+      const targets = generateMoves(board, piece, defs, isInitial, boardEffects);
 
       if (def?.enPassant) {
         const lastMove = currentPly >= 0 ? history[currentPly] : undefined;
@@ -150,9 +199,9 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
         const unmoved = (f: number, r: number) => startSet.has(`${f},${r}`) && !movedFrom.has(`${f},${r}`);
         targets.push(...generateCastling(board, piece, game.castling, unmoved));
       }
-      return legalMoves(board, { file: piece.file, rank: piece.rank }, targets, defs);
+      return legalMoves(board, { file: piece.file, rank: piece.rank }, targets, defs, boardEffects);
     },
-    [board, defs, startPieces, game, history, currentPly],
+    [board, defs, startPieces, game, history, currentPly, boardEffects],
   );
 
   const moveTargets = useMemo(() => {
@@ -161,30 +210,115 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     return piece ? legalTargetsFor(piece) : [];
   }, [selected, board, legalTargetsFor]);
 
+  // Elixir: squares the armed item's NEXT pick may legally land on — drives
+  // both Board's highlighting and handleSquareClick's own validation (see
+  // validTargetsFor's doc comment for why the two must agree).
+  const armedValidTargets = useMemo(() => {
+    if (!armedItem || armedTargets.length >= armedItem.targetCount) return [];
+    return validTargetsFor(armedItem, board, turn, exhaustedPieces, armedTargets);
+  }, [armedItem, armedTargets, board, turn, exhaustedPieces]);
+
+  const myKing = board.find((p) => p.color === turn && p.type === "king");
+  // Royal Remedy has no explicit target (always the caster's own king) —
+  // shown as "picked" purely for display; armedTargets itself stays empty
+  // since the item's real targetCount is 0.
+  const displayPickedSquares =
+    armedItem?.code === "ROYAL_REMEDY" && myKing ? [{ file: myKing.file, rank: myKing.rank }] : armedTargets;
+  const kingIsFullHp = myKing?.currentHp != null && myKing.maxHp != null && myKing.currentHp >= myKing.maxHp;
+  // Revive has nothing to target unless at least one of the mover's own
+  // exhausted pieces still has an empty home square to come back to.
+  const canRevive = exhaustedPieces.some(
+    (e) => e.color === turn && !board.some((p) => p.file === e.homeSquare.file && p.rank === e.homeSquare.rank),
+  );
+  const isElixirItemUnavailable = (item: ElixirItemDef) => {
+    if (item.code === "ROYAL_REMEDY") return !!kingIsFullHp;
+    if (item.code === "REVIVE") return !canRevive;
+    return false;
+  };
+  // Revive's targets are all EMPTY squares (an exhausted piece's own home) —
+  // without a preview, a valid square just looks like nothing's there. One
+  // ghost per exhausted piece whose home is currently a valid or picked
+  // target; Board only actually draws it where the square is empty.
+  const reviveGhosts =
+    armedItem?.code === "REVIVE"
+      ? exhaustedPieces
+          .filter((e) => e.color === turn)
+          .map((e) => ({ file: e.homeSquare.file, rank: e.homeSquare.rank, color: e.color, type: e.code }))
+          .filter(
+            (g) =>
+              armedValidTargets.some((s) => s.file === g.file && s.rank === g.rank) ||
+              armedTargets.some((s) => s.file === g.file && s.rank === g.rank),
+          )
+      : [];
+  const elixirTargeting = armedItem
+    ? { validSquares: armedValidTargets, pickedSquares: displayPickedSquares, ghostPieces: reviveGhosts }
+    : null;
+
+  // Finalized once armedTargets fills to armed.targetCount (0 targets means
+  // it's ready the instant it's armed) — applied to whatever move gets
+  // committed next, then cleared.
+  const readyCast =
+    armedItem && armedTargets.length >= armedItem.targetCount
+      ? { itemCode: armedItem.code, target1: armedTargets[0], target2: armedTargets[1] }
+      : null;
+
+  const clearArmed = () => {
+    setArmedItem(null);
+    setArmedTargets([]);
+  };
+
+  const handleArmItem = (item: ElixirItemDef) => {
+    // Clicking the already-armed item again cancels it, rather than re-arming
+    // from scratch with any targets already picked kept around confusingly.
+    if (armedItem?.code === item.code) {
+      clearArmed();
+      return;
+    }
+    setArmedItem(item);
+    setArmedTargets([]);
+    setSelected(null); // arming supersedes any in-progress move selection
+  };
+
   // The side to move is in check → highlight its king.
   const checkSquare = useMemo(
-    () => (isInCheck(board, turn, defs) ? findKingSquare(board, turn) : null),
-    [board, turn, defs],
+    () => (isInCheck(board, turn, defs, boardEffects) ? findKingSquare(board, turn) : null),
+    [board, turn, defs, boardEffects],
   );
 
   // Game outcome for the side to move: no legal move = checkmate (in check) or
   // stalemate; otherwise "check" or null. "kingExhausted" (hit points only) is
   // checked first and is about the move that just landed, not the side to move —
   // unlike the others, it doesn't naturally suppress further legal moves for
-  // other pieces, so handleSquareClick guards on it explicitly too.
+  // other pieces, so handleSquareClick guards on it explicitly too. Poison's
+  // once-per-round king kill (`boardEffectKingExhausted`) is checked the same
+  // way, for whichever color it hit — not necessarily the mover's own king.
   // "hordeEliminated" covers a kingless side (Horde's pawn army) run out of
   // moves — isInCheck() is always false with no king to attack, so without this
   // it would fall through to "stalemate" (a draw) instead of a loss.
   const outcome = useMemo<"check" | "checkmate" | "stalemate" | "kingExhausted" | "hordeEliminated" | null>(() => {
     if (currentPly >= 0 && history[currentPly].kingExhausted) return "kingExhausted";
-    const inCheck = isInCheck(board, turn, defs);
+    if (currentPly >= 0 && history[currentPly].boardEffectKingExhausted) return "kingExhausted";
+    const inCheck = isInCheck(board, turn, defs, boardEffects);
     const hasMove = board.some((p) => p.color === turn && legalTargetsFor(p).length > 0);
     if (!hasMove) {
       if (findKingSquare(board, turn) == null) return "hordeEliminated";
       return inCheck ? "checkmate" : "stalemate";
     }
     return inCheck ? "check" : null;
-  }, [board, turn, defs, legalTargetsFor, currentPly, history]);
+  }, [board, turn, defs, boardEffects, legalTargetsFor, currentPly, history]);
+
+  // Who WON a "kingExhausted" outcome — the other color from whichever
+  // king actually ran out of HP, which `color`'s polarity alone can't say
+  // for the Poison case (it can kill either side's king, not just the
+  // mover's own — see boardEffectKingExhausted on MoveRecord).
+  const kingExhaustedLoser: PieceColor | undefined =
+    currentPly < 0
+      ? undefined
+      : history[currentPly].kingExhausted
+        ? history[currentPly].color
+        : history[currentPly].boardEffectKingExhausted;
+  const kingExhaustedWinner: PieceColor | undefined =
+    kingExhaustedLoser == null ? undefined : kingExhaustedLoser === "white" ? "black" : "white";
 
   // Play a subtle sound for each committed move, using the freshly-derived
   // outcome for the new position. Gated by justMoved so stepping through history
@@ -244,7 +378,67 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     mover: PlacedPiece,
     promotion?: PieceType,
   ) => {
-    const { pieces: nextBoard, captured, exhausted } = applyMove(board, from, target, promotion, game.hpByType);
+    // Elixir: a ready cast applies BEFORE the move it rides with (matching
+    // GameReplay's own ordering), against the board/board-effects as they
+    // stood when the player armed the item.
+    const cast = readyCast;
+    const prevExhausted = currentPly < 0 ? EMPTY_EXHAUSTED : history[currentPly].exhausted;
+    // Looked up BEFORE applyItem so a successful Revive (which the caller —
+    // here — removes from its own registry) can be told apart from a cast
+    // that found nothing there. Only meaningful for an actual REVIVE cast.
+    const reviveInfo =
+      cast?.itemCode === "REVIVE" && cast.target1
+        ? (prevExhausted.find(
+            (e) => e.color === mover.color && e.homeSquare.file === cast.target1!.file && e.homeSquare.rank === cast.target1!.rank,
+          ) ?? null)
+        : null;
+    const {
+      pieces: boardAfterCast,
+      boardEffects: effectsAfterCast,
+      revived,
+    } = cast
+      ? applyItem(board, boardEffects, cast.itemCode, mover.color, cast.target1 ?? null, cast.target2 ?? null, game.hpByType, reviveInfo)
+      : { pieces: board, boardEffects, revived: undefined };
+    const exhaustedAfterCast = revived ? prevExhausted.filter((e) => e !== revived) : prevExhausted;
+
+    const {
+      pieces: movedBoard,
+      captured,
+      exhausted,
+      boardEffects: effectsAfterMove,
+    } = applyMove(boardAfterCast, from, target, promotion, game.hpByType, effectsAfterCast);
+    const nextTurn: PieceColor = mover.color === "white" ? "black" : "white";
+    // Enchantment durations tick once per move, for the color about to move
+    // next (see tickEnchantments) — so a Ward cast on your turn blocks
+    // exactly one full opponent turn, then expires right as it's your turn
+    // again.
+    const enchantedBoard = tickEnchantments(movedBoard, nextTurn);
+    // Board Effects tick once per completed ROUND, not per ply — anchored to
+    // White always being this app's first-to-move color (every game in the
+    // catalog starts White), matching GameState.apply's isNewRound exactly:
+    // a round completes the instant the upcoming side is White again.
+    const isNewRound = nextTurn === "white";
+    const {
+      pieces: nextBoard,
+      boardEffects: nextBoardEffects,
+      kingExhausted: poisonKingExhausted,
+    } = isNewRound
+      ? tickBoardEffects(enchantedBoard, effectsAfterMove)
+      : { pieces: enchantedBoard, boardEffects: effectsAfterMove, kingExhausted: [] as PieceColor[] };
+    // Only the mover's own balance changes on their own turn (spend, if a
+    // cast rode with this move, then +1, capped at 10). The other color's
+    // balance carries forward untouched until their own turn, same as
+    // GameReplay.java.
+    const prevElixir = currentPly < 0 ? { white: 0, black: 0 } : history[currentPly].elixir;
+    const spent = costOf(cast?.itemCode);
+    const elixir = { ...prevElixir, [mover.color]: accrueElixir(prevElixir[mover.color], spent) };
+    // Elixir (Revive): a piece exhausted by its OWN attack (not Poison — see
+    // the port plan's note that Poison deaths aren't revivable, matching the
+    // backend exactly) joins the registry, home square and all.
+    const nextExhausted =
+      exhausted && exhausted.homeSquare
+        ? [...exhaustedAfterCast, { code: exhausted.type, color: exhausted.color, homeSquare: exhausted.homeSquare }]
+        : exhaustedAfterCast;
     const record: MoveRecord = {
       from: { ...from },
       to: { file: target.file, rank: target.rank },
@@ -252,11 +446,17 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       type: mover.type,
       captured: captured ? { color: captured.color, type: captured.type } : undefined,
       promotion,
+      boardEffects: nextBoardEffects,
+      boardEffectKingExhausted: poisonKingExhausted[0],
+      exhausted: nextExhausted,
       board: nextBoard,
-      turn: mover.color === "white" ? "black" : "white",
+      turn: nextTurn,
       kingExhausted: exhausted?.type === "king",
+      elixir,
+      cast,
     };
     setHistory((prev) => [...prev.slice(0, currentPly + 1), record]);
+    clearArmed();
     setCurrentPly(currentPly + 1);
     setSelected(null);
     setHintMove(null);
@@ -319,6 +519,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     setPendingPromotion(null);
     setHintMove(null);
     clearDying();
+    clearArmed();
   };
 
   const handleGameChange = (id: string) => {
@@ -331,6 +532,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
     setCurrentPly(Math.max(-1, Math.min(history.length - 1, ply)));
     setSelected(null);
     clearDying();
+    clearArmed();
   };
 
   // ←/→ steps through history.
@@ -339,10 +541,12 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       if (e.key === "ArrowLeft") {
         setSelected(null);
         clearDying();
+        clearArmed();
         setCurrentPly((p) => Math.max(-1, p - 1));
       } else if (e.key === "ArrowRight") {
         setSelected(null);
         clearDying();
+        clearArmed();
         setCurrentPly((p) => Math.min(history.length - 1, p + 1));
       }
     };
@@ -357,6 +561,18 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       setSelected(null);
       return;
     }
+
+    // Target-picking for an armed item takes priority over normal move
+    // selection — the next click(s) fill its targets rather than
+    // selecting/moving a piece, until it has as many as it needs. Only a
+    // square Board is showing as a valid pick is accepted — anything else is
+    // a no-op, not a silently-recorded bad target.
+    if (armedItem && armedTargets.length < armedItem.targetCount) {
+      if (!armedValidTargets.some((s) => s.file === file && s.rank === rank)) return;
+      setArmedTargets((prev) => [...prev, { file, rank }]);
+      return;
+    }
+
     // Selected piece + legal target → make the move (and record it).
     const target = selected ? moveTargets.find((t) => t.file === file && t.rank === rank) : undefined;
     if (selected && target) {
@@ -429,7 +645,13 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
             lastMove={lastMove}
             arrows={suggestionArrows}
             onSquareClick={handleSquareClick}
-            canDragFrom={(file, rank) => board.some((p) => p.file === file && p.rank === rank && p.color === turn)}
+            // Dragging is disabled while an item is armed — target-picking is
+            // click-only, same as the live game's own board during a cast.
+            canDragFrom={(file, rank) =>
+              !armedItem && board.some((p) => p.file === file && p.rank === rank && p.color === turn)
+            }
+            elixirTargeting={elixirTargeting}
+            boardEffects={boardEffectsForBoard}
           />
           {pendingPromotion && (
             <PromotionPicker
@@ -457,20 +679,45 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
             "&::-webkit-scrollbar-track": { backgroundColor: "transparent" },
           }}
         >
-          <GameStatus turn={turn} opening={opening} outcome={outcome} />
-          <MoveSuggestions
+          <GameStatus
             turn={turn}
-            data={explorer.data}
-            loading={explorer.loading}
-            error={explorer.error}
-            available={isStandard && currentFen != null}
-            db={explorerDb}
-            onDbChange={setExplorerDb}
-            showArrows={showArrows}
-            onToggleArrows={setShowArrows}
-            onHoverMove={(uci) => setHintMove(uci ? { from: parseUci(uci).from, to: parseUci(uci).to } : null)}
-            onPlayMove={playUci}
+            opening={opening}
+            outcome={outcome}
+            kingExhaustedWinner={kingExhaustedWinner}
+            evaluationComponents={evaluationComponents}
           />
+          {game.hpEnabled && (
+            // Stage 2 of the elixir port: Restoration items are castable;
+            // Enchantments/Board Effects are shown but gated unavailable
+            // until their own stages land (see isElixirItemUnavailable).
+            <ElixirStore
+              balance={elixir[turn]}
+              disabled={outcome === "kingExhausted"}
+              armed={armedItem}
+              armedTargetsPicked={armedTargets.length}
+              isItemUnavailable={isElixirItemUnavailable}
+              onArm={handleArmItem}
+              onCancelArm={clearArmed}
+            />
+          )}
+          {/* Opening-explorer stats are meaningless for HP Chess (no database
+              of HP games exists to draw them from) — hidden outright rather
+              than shown disabled, unlike other non-standard variants. */}
+          {!game.hpEnabled && (
+            <MoveSuggestions
+              turn={turn}
+              data={explorer.data}
+              loading={explorer.loading}
+              error={explorer.error}
+              available={isStandard && currentFen != null}
+              db={explorerDb}
+              onDbChange={setExplorerDb}
+              showArrows={showArrows}
+              onToggleArrows={setShowArrows}
+              onHoverMove={(uci) => setHintMove(uci ? { from: parseUci(uci).from, to: parseUci(uci).to } : null)}
+              onPlayMove={playUci}
+            />
+          )}
           <CapturedTray byWhite={captures.byWhite} byBlack={captures.byBlack} />
           <MoveHistory
             history={history}

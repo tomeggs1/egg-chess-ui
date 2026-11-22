@@ -4,6 +4,7 @@ import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import { GameButton } from "../components/GameButton";
 import { SmallIcon } from "../components/SmallIcon";
 import AppLogo from "../assets/images/HPChessLogo.png";
+import BoardScreenshot from "../assets/images/homepage-board-screenshot.webp";
 import {
   ACCENT_BRIGHT,
   ACCENT_COOL,
@@ -13,9 +14,6 @@ import {
   APP_NAME,
   BORDER_WIDTH,
   CARVED,
-  ELIXIR,
-  FONT,
-  HP,
   RADIUS,
   SURFACE_800,
   SURFACE_BLACK,
@@ -26,7 +24,7 @@ import {
 } from "../constants";
 import { Icons, type IconComponent } from "../icons";
 import { OpponentType } from "../data/types";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import StartGameDialog from "../components/StartGameDialog";
 import { GamePanel } from "../components/GamePanel";
 import { useAuth } from "../auth/AuthContext";
@@ -48,8 +46,8 @@ const features: Feature[] = [
     color: ACCENT_PRIMARY,
   },
   {
-    title: "Chess variants",
-    description: "Go beyond the classics with curated variants — each with its own pieces and rules.",
+    title: "HP Chess",
+    description: "Every piece has hit points, and Elixir buys you spells mid-game — chess with real stakes.",
     icon: Icons.variants,
     color: ACCENT_DECOR,
   },
@@ -79,74 +77,28 @@ const features: Feature[] = [
   },
 ];
 
-/**
- * A resource meter, shown here so the two reserved gameplay colors can be
- * judged against the medieval chrome rather than in the abstract.
- *
- * The fill sits in a recessed track, which is what makes HP legible: #d00100 is
- * only 2.97:1 against a panel but 3.43:1 against the track well.
- */
-function ResourceBar({
-  label,
-  value,
-  max,
-  fill,
-  textColor,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  fill: string;
-  textColor: string;
-}) {
-  return (
-    <Stack direction="column" sx={{ gap: 0.75, minWidth: 190 }}>
-      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <Typography
-          sx={{
-            fontFamily: FONT.display,
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            color: TEXT_SECONDARY,
-          }}
-        >
-          {label}
-        </Typography>
-        <Typography sx={{ fontFamily: FONT.numeric, fontSize: 13, fontWeight: 700, color: textColor }}>
-          {value}
-          <Box component="span" sx={{ color: TEXT_MUTED, fontWeight: 400 }}>
-            /{max}
-          </Box>
-        </Typography>
-      </Stack>
-      <Box
-        sx={{
-          height: 14,
-          backgroundColor: SURFACE_BLACK,
-          border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
-          borderRadius: `${RADIUS.sm}px`,
-          boxShadow: "inset 0 2px 5px rgba(0, 0, 0, 0.75)",
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            width: `${(value / max) * 100}%`,
-            height: "100%",
-            backgroundColor: fill,
-            // Faint top sheen so the fill reads as liquid in a channel.
-            backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.28), rgba(0,0,0,0.25))",
-          }}
-        />
-      </Box>
-    </Stack>
-  );
-}
-
 export default function HomePage() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading } = useAuth();
   const [startGameOpen, setStartGameOpen] = useState(false);
+
+  // A signed-in player landing on "/" (a bookmark, a stray link, the logo
+  // before the nav's own isAuthenticated check kicks in) belongs on the
+  // dashboard instead — this generic pitch is for someone who hasn't signed
+  // up yet. Waits out `loading` the same way RequireAuth does: isAuthenticated
+  // is false for the first render or two while the session restores, and
+  // redirecting on that intermediate state would bounce a signed-in player
+  // through the marketing page on every reload. `replace` so the back button
+  // doesn't land back here just to be redirected again.
+  useEffect(() => {
+    if (!loading && isAuthenticated) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [loading, isAuthenticated, navigate]);
+
+  if (loading || isAuthenticated) {
+    return null;
+  }
 
   return (
     <>
@@ -157,7 +109,7 @@ export default function HomePage() {
             component="img"
             src={AppLogo}
             alt={APP_NAME}
-            sx={{ width: { xs: 180, md: 340 }, height: "auto", mb: 2 }}
+            sx={{ width: { xs: 120, md: 200 }, height: "auto", mb: 2 }}
           />
           <Typography
             variant="h3"
@@ -187,27 +139,9 @@ export default function HomePage() {
           </Stack>
 
           <Typography variant="h6" sx={{ color: TEXT_SECONDARY, fontWeight: 400, mt: 2.5, maxWidth: 640 }}>
-            A modern chess playground — classic chess, wild variants, tactics puzzles, and competitive rankings, all in
-            one place.
+            Start with HP Chess — hit points, Elixir, and a spellbook of game-changing items layered onto the game
+            you know. Classic chess, tactics puzzles, and ranked play are here too.
           </Typography>
-
-          {/* Reserved gameplay colors, shown in the chrome they have to live in. */}
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            sx={{
-              gap: 3,
-              mt: 4,
-              px: 3,
-              py: 2.5,
-              backgroundColor: SURFACE_800,
-              border: `${BORDER_WIDTH}px solid ${SURFACE_BORDER}`,
-              borderRadius: `${RADIUS.lg}px`,
-              boxShadow: CARVED,
-            }}
-          >
-            <ResourceBar label="HIT POINTS" value={18} max={25} fill={HP.fill} textColor={HP.text} />
-            <ResourceBar label="ELIXIR" value={7} max={10} fill={ELIXIR.fill} textColor={ELIXIR.text} />
-          </Stack>
 
           <Stack direction="row" sx={{ gap: "12px", mt: 4, flexWrap: "wrap", justifyContent: "center" }}>
             {/* Playing is what the page is for, so it takes the one primary.
@@ -244,6 +178,21 @@ export default function HomePage() {
               Solve Puzzles
             </GameButton>
           </Stack>
+
+          {/* A real board, mid-game — HP badges, a Board Effect, a king in
+              check — says more about what makes this different from standard
+              chess in one glance than another paragraph of copy would. */}
+          <Box
+            component="img"
+            src={BoardScreenshot}
+            alt="An HP Chess game in progress, showing hit-point badges on every piece and a Barricade board effect"
+            sx={{
+              width: "100%",
+              maxWidth: 560,
+              height: "auto",
+              mt: 5,
+            }}
+          />
         </Stack>
 
         {/* Feature grid */}

@@ -1,4 +1,5 @@
 import type { PieceColor, PieceType } from "../data/pieceThemes";
+import type { ActiveEnchantmentDto } from "../api/games";
 
 /** A piece sitting on a square. Files/ranks are 0-based (a=0, rank 1 = 0). */
 export interface PlacedPiece {
@@ -15,10 +16,22 @@ export interface PlacedPiece {
   currentHp?: number | null;
   /** This piece type's starting HP for the current game, alongside currentHp. */
   maxHp?: number;
+  /** Elixir phase 2: Enchantment-category effects currently active on this
+   *  piece. Merged in the same way currentHp is — parsePlacement never sets
+   *  it, always empty outside an HP-variant game. */
+  enchantments?: ActiveEnchantmentDto[];
   /** True for the brief window a just-exhausted piece plays its removal effect
    *  (flash + collapse + heart burst) before it's gone for good. Synthetic —
    *  never produced by parsePlacement, only added by the caller that detects it. */
   dying?: boolean;
+  /**
+   * Elixir phase 2 (Revive): the square this piece started the game on —
+   * where Revive returns it if it's later exhausted. Carried forward through
+   * every move (including promotion, which keeps it even though type/HP/
+   * enchantments all reset) via the ordinary object-spread moves already do;
+   * only `seedStartingHp` ever sets it initially. Unset for a non-HP game.
+   */
+  homeSquare?: { file: number; rank: number };
 }
 
 /** Standard chess starting position (FEN placement field). */

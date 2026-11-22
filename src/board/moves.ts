@@ -2,9 +2,17 @@ import { MoveMode, MoveType, type CastlingRule, type PieceDefinition } from "../
 import type { PieceColor, PieceType } from "../data/pieceThemes";
 import type { PlacedPiece } from "./fen";
 import type { MoveRecord } from "./history";
+import { hasBoardEffect, hasEnchantment, withoutEnchantment, type BoardEffectMap } from "./elixirEngine";
 
 const opposite = (c: PieceColor): PieceColor => (c === "white" ? "black" : "white");
 type DefMap = Map<PieceType, PieceDefinition>;
+
+/**
+ * Shared "no board effects" default for every function below that takes one —
+ * every call site outside an HP-elixir game (puzzles, the live game's own
+ * local hinting) simply omits it and gets today's behavior unchanged.
+ */
+const NO_BOARD_EFFECTS: BoardEffectMap = new Map();
 
 /** A square a selected piece can move to, and whether it's a capture. */
 export interface MoveTarget {
@@ -31,15 +39,26 @@ const onBoard = (n: number) => n >= 0 && n <= 7;
  *
  * `isInitial` gates `initial_only` moves (e.g. the pawn's double step). For the
  * Board Explorer, positions are the game's start, so every piece is unmoved.
+ *
+ * `boardEffects` (Elixir phase 2): Quicksand immobilizes whoever's standing on
+ * it, same as a Freeze enchantment — both checked up front, before any
+ * movement pattern runs, same as Engine.pieceMoves. Barricade is impassable
+ * terrain inside the slide loop (blocks landing AND passing through, even for
+ * a leap's single step). Sanctuary suppresses a capture OFFER on a
+ * non-king-occupied square without lifting the block on sliding past it —
+ * the square still stops the slide either way.
  */
 export function generateMoves(
   pieces: PlacedPiece[],
   from: PlacedPiece,
   defs: Map<PieceType, PieceDefinition>,
   isInitial = true,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
 ): MoveTarget[] {
   const def = defs.get(from.type);
   if (!def) return [];
+  if (hasBoardEffect(boardEffects, from.file, from.rank, "QUICKSAND")) return [];
+  if (hasEnchantment(from, "FREEZE")) return [];
 
   const occupied = new Map<string, PlacedPiece>();
   for (const p of pieces) occupied.set(`${p.file},${p.rank}`, p);
@@ -65,12 +84,14 @@ export function generateMoves(
         const f = from.file + dir.dx * step;
         const r = from.rank + dir.dy * forward * step;
         if (!onBoard(f) || !onBoard(r)) break;
+        if (hasBoardEffect(boardEffects, f, r, "BARRICADE")) break;
 
         const occupant = occupied.get(`${f},${r}`);
         if (occupant) {
-          // Any piece blocks further sliding; capture the square only if enemy
-          // and this move can capture.
-          if (occupant.color !== from.color && move.mode !== MoveMode.MOVE) add(f, r, "capture");
+          // Any piece blocks further sliding; capture the square only if enemy,
+          // this move can capture, and the occupant isn't Sanctuary-protected.
+          const sanctuaried = occupant.type !== "king" && hasBoardEffect(boardEffects, f, r, "SANCTUARY");
+          if (occupant.color !== from.color && move.mode !== MoveMode.MOVE && !sanctuaried) add(f, r, "capture");
           break;
         }
         // Empty square: reachable unless this move is capture-only.
@@ -187,6 +208,12 @@ export function generateEnPassant(
  * tested as if the pawn stayed a pawn — a pre-existing simplification (attack
  * patterns already differ pre/post-promotion there too) that this HP work
  * doesn't newly introduce, just extends to HP.
+ *
+ * `boardEffects` (Elixir phase 2): Healing Rune is the one Board Effect
+ * consumed here rather than in the once-per-round tick — the mover lands on
+ * the rune's square, heals 1 HP (no overheal, same rule Mend/Rejuvenate
+ * follow), and the rune is spent. Returned `boardEffects` only ever differs
+ * from the input when that happened; every other caller can ignore it.
  */
 export function applyMove(
   pieces: PlacedPiece[],
@@ -194,9 +221,10 @@ export function applyMove(
   target: MoveTarget,
   promotion?: PieceType,
   hpByType: Partial<Record<PieceType, number>> = {},
-): { pieces: PlacedPiece[]; captured?: PlacedPiece; exhausted?: PlacedPiece } {
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
+): { pieces: PlacedPiece[]; captured?: PlacedPiece; exhausted?: PlacedPiece; boardEffects: BoardEffectMap } {
   const mover = pieces.find((p) => p.file === from.file && p.rank === from.rank);
-  if (!mover) return { pieces };
+  if (!mover) return { pieces, boardEffects };
 
   if (target.castle) {
     const { rookFrom, rookTo } = target.castle;
@@ -205,7 +233,7 @@ export function applyMove(
       if (p.file === rookFrom.file && p.rank === rookFrom.rank) return { ...p, file: rookTo.file, rank: rookTo.rank };
       return p;
     });
-    return { pieces: next };
+    return { pieces: next, boardEffects };
   }
 
   const capSq = target.capturedSquare ?? { file: target.file, rank: target.rank };
@@ -215,14 +243,35 @@ export function applyMove(
     ...mover,
     file: target.file,
     rank: target.rank,
-    ...(promotion ? { type: promotion, currentHp: hpByType[promotion], maxHp: hpByType[promotion] } : {}),
+    // A promotion is a new piece in every sense HP already tracks — its
+    // enchantments reset too rather than carrying over from the pawn.
+    ...(promotion ? { type: promotion, currentHp: hpByType[promotion], maxHp: hpByType[promotion], enchantments: undefined } : {}),
   };
   // Hit points phase 1: an attack costs the attacker 1 HP; hitting 0 removes it
   // right after the capture completes (Option A) — the defender still dies
-  // normally either way, via the filter below.
+  // normally either way, via the filter below. Elixir phase 2 (Enchantments):
+  // Sword cancels this cost outright (and, per the locked rule, also cancels
+  // a defending Vengeance's bonus rather than letting the two partially
+  // collide — both are spent on this one swing). Otherwise a defending
+  // Vengeance adds +1 cost, absorbed by the attacker's own Shield (consumed)
+  // or blocked without being consumed by Ward/Immunity — matches
+  // Engine.apply's exact priority order.
   let exhausted: PlacedPiece | undefined;
   if (captured && placed.currentHp != null) {
-    const remaining = placed.currentHp - 1;
+    let cost = 1;
+    let enchantments = placed.enchantments;
+    if (hasEnchantment(placed, "SWORD")) {
+      cost = 0;
+      enchantments = withoutEnchantment(enchantments, "SWORD");
+    } else if (hasEnchantment(captured, "VENGEANCE")) {
+      if (hasEnchantment(placed, "SHIELD")) {
+        enchantments = withoutEnchantment(enchantments, "SHIELD");
+      } else if (!hasEnchantment(placed, "WARD") && !hasEnchantment(placed, "IMMUNITY")) {
+        cost += 1;
+      }
+    }
+    placed = { ...placed, enchantments };
+    const remaining = placed.currentHp - cost;
     if (remaining <= 0) {
       exhausted = placed;
       placed = null;
@@ -231,18 +280,41 @@ export function applyMove(
     }
   }
 
+  // Board Effects, Healing Rune: the one true on-entry trigger (every other
+  // Board Effect is governed by the once-per-round tick in tickBoardEffects
+  // instead) — heals whoever lands here, no-overheal, then the rune is spent.
+  let nextBoardEffects = boardEffects;
+  if (placed && placed.currentHp != null && hasBoardEffect(boardEffects, target.file, target.rank, "HEALING_RUNE")) {
+    const max = hpByType[placed.type] ?? placed.maxHp ?? placed.currentHp;
+    placed = { ...placed, currentHp: Math.min(max, placed.currentHp + 1) };
+    const key = `${target.file},${target.rank}`;
+    const remaining = (boardEffects.get(key) ?? []).filter((e) => e.code !== "HEALING_RUNE");
+    nextBoardEffects = new Map(boardEffects);
+    if (remaining.length) nextBoardEffects.set(key, remaining);
+    else nextBoardEffects.delete(key);
+  }
+
   const next = pieces
     .filter((p) => !(p.file === capSq.file && p.rank === capSq.rank && p.color !== mover.color))
     .flatMap((p) => (p.file !== from.file || p.rank !== from.rank ? [p] : placed ? [placed] : []));
-  return { pieces: next, captured, exhausted };
+  return { pieces: next, captured, exhausted, boardEffects: nextBoardEffects };
 }
 
-/** Whether `attacker` attacks `target`, treating capture-capable moves as attacks. */
+/**
+ * Whether `attacker` attacks `target`, treating capture-capable moves as
+ * attacks. Barricade blocks this too (the same wall it is everywhere else),
+ * which is what lets a king stand safely beside a slider with a Barricade
+ * between them. Unlike `generateMoves`, this does NOT check Quicksand/Freeze
+ * on the attacker — a frozen/mired piece still THREATENS its squares (still
+ * gives check, still defends them), it just can't actually move there —
+ * matches Engine's own `attacks`.
+ */
 function attacksSquare(
   attacker: PlacedPiece,
   target: { file: number; rank: number },
   occupied: Set<string>,
   defs: DefMap,
+  boardEffects: BoardEffectMap,
 ): boolean {
   const def = defs.get(attacker.type);
   if (!def) return false;
@@ -255,6 +327,7 @@ function attacksSquare(
         const f = attacker.file + dir.dx * step;
         const r = attacker.rank + dir.dy * forward * step;
         if (!onBoard(f) || !onBoard(r)) break;
+        if (hasBoardEffect(boardEffects, f, r, "BARRICADE")) break;
         if (f === target.file && r === target.rank) return true;
         if (occupied.has(`${f},${r}`)) break; // blocked (target itself is caught above)
         if (move.type === MoveType.LEAP) break;
@@ -270,9 +343,10 @@ export function isSquareAttacked(
   square: { file: number; rank: number },
   byColor: PieceColor,
   defs: DefMap,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
 ): boolean {
   const occupied = new Set(pieces.map((p) => `${p.file},${p.rank}`));
-  return pieces.some((p) => p.color === byColor && attacksSquare(p, square, occupied, defs));
+  return pieces.some((p) => p.color === byColor && attacksSquare(p, square, occupied, defs, boardEffects));
 }
 
 /**
@@ -285,9 +359,10 @@ export function attackersOf(
   square: { file: number; rank: number },
   byColor: PieceColor,
   defs: DefMap,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
 ): PlacedPiece[] {
   const occupied = new Set(pieces.map((p) => `${p.file},${p.rank}`));
-  return pieces.filter((p) => p.color === byColor && attacksSquare(p, square, occupied, defs));
+  return pieces.filter((p) => p.color === byColor && attacksSquare(p, square, occupied, defs, boardEffects));
 }
 
 /** The square of `color`'s king, or null. */
@@ -297,9 +372,14 @@ export function findKingSquare(pieces: PlacedPiece[], color: PieceColor): { file
 }
 
 /** Whether `color`'s king is currently attacked. */
-export function isInCheck(pieces: PlacedPiece[], color: PieceColor, defs: DefMap): boolean {
+export function isInCheck(
+  pieces: PlacedPiece[],
+  color: PieceColor,
+  defs: DefMap,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
+): boolean {
   const king = findKingSquare(pieces, color);
-  return king != null && isSquareAttacked(pieces, king, opposite(color), defs);
+  return king != null && isSquareAttacked(pieces, king, opposite(color), defs, boardEffects);
 }
 
 /**
@@ -312,6 +392,7 @@ export function legalMoves(
   from: { file: number; rank: number },
   targets: MoveTarget[],
   defs: DefMap,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
 ): MoveTarget[] {
   const mover = pieces.find((p) => p.file === from.file && p.rank === from.rank);
   if (!mover) return targets;
@@ -321,13 +402,13 @@ export function legalMoves(
     if (t.castle) {
       const step = Math.sign(t.file - from.file) || 1;
       for (let f = from.file; ; f += step) {
-        if (isSquareAttacked(pieces, { file: f, rank: from.rank }, enemy, defs)) return false;
+        if (isSquareAttacked(pieces, { file: f, rank: from.rank }, enemy, defs, boardEffects)) return false;
         if (f === t.file) break;
       }
       return true;
     }
-    const { pieces: next } = applyMove(pieces, from, t);
-    return !isInCheck(next, mover.color, defs);
+    const { pieces: next } = applyMove(pieces, from, t, undefined, {}, boardEffects);
+    return !isInCheck(next, mover.color, defs, boardEffects);
   });
 }
 
@@ -345,12 +426,13 @@ export function checkedKingSquare(
   pieces: PlacedPiece[],
   solverColor: PieceColor,
   defs: DefMap,
+  boardEffects: BoardEffectMap = NO_BOARD_EFFECTS,
 ): { file: number; rank: number } | null {
   const opponent: PieceColor = solverColor === "white" ? "black" : "white";
-  if (isInCheck(pieces, opponent, defs)) {
+  if (isInCheck(pieces, opponent, defs, boardEffects)) {
     return findKingSquare(pieces, opponent);
   }
-  if (isInCheck(pieces, solverColor, defs)) {
+  if (isInCheck(pieces, solverColor, defs, boardEffects)) {
     return findKingSquare(pieces, solverColor);
   }
   return null;
