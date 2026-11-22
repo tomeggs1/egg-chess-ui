@@ -4,7 +4,7 @@ import { Box, Stack, Typography } from "@mui/material";
 import { GamePanel } from "../components/GamePanel";
 import { ElixirCost } from "../components/ElixirCost";
 import { Icon, type IconRole } from "../icons";
-import { ELIXIR_CATEGORIES, elixirItemsByCategory, type ElixirCategory } from "../data/elixirItems";
+import { elixirItemsByCategory, type ElixirCategory } from "../data/elixirItems";
 import { elixirIconSrc } from "../data/elixirIcons";
 import { HALLS } from "../data/academyHalls";
 import { ACADEMY_DIFFICULTIES, ratingRangeLabel } from "../data/academyDifficulty";

@@ -25,7 +25,6 @@ import StartGameDialog from "../components/StartGameDialog";
 import { GameButton } from "../components/GameButton";
 import { GemCost } from "../components/GemCost";
 import ScrollImage from "../assets/images/long-scroll.webp";
-import { uiPieceSrc } from "../data/pieceAssets";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {

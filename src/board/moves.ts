@@ -258,6 +258,9 @@ export function applyMove(
   // Engine.apply's exact priority order.
   let exhausted: PlacedPiece | undefined;
   if (captured && placed.currentHp != null) {
+    // Captured up front: the enchantment rewrite below reassigns `placed`,
+    // which drops the non-null narrowing the condition above just established.
+    const hp = placed.currentHp;
     let cost = 1;
     let enchantments = placed.enchantments;
     if (hasEnchantment(placed, "SWORD")) {
@@ -271,7 +274,7 @@ export function applyMove(
       }
     }
     placed = { ...placed, enchantments };
-    const remaining = placed.currentHp - cost;
+    const remaining = hp - cost;
     if (remaining <= 0) {
       exhausted = placed;
       placed = null;

@@ -453,7 +453,7 @@ function BoardExplorer({ definitions }: { definitions: GameDefinition[] }) {
       turn: nextTurn,
       kingExhausted: exhausted?.type === "king",
       elixir,
-      cast,
+      cast: cast ?? undefined,
     };
     setHistory((prev) => [...prev.slice(0, currentPly + 1), record]);
     clearArmed();
