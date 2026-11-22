@@ -1,0 +1,330 @@
+<!doctype html>
+<!--
+  Fit test for the redesigned PlayerRow: does it hold avatar+rating, captured
+  pieces, exhausted pieces (own row now, not merged into the opponent's tray —
+  see elixir-item-set-v1 memory / the 2026-09-19 design session), and an elixir
+  balance, at the target row width (~700px)?
+
+  Real tokens transcribed from theme/tokens.ts (SURFACE_*, ACCENT_*, ELIXIR,
+  FONT, RADIUS, BORDER_WIDTH, CARVED) and the real PlayerAvatar rim gradient /
+  Clock plate styling, so this reads as the actual app, not an approximation.
+
+  Piece icons are the real Neo set (../src/assets/images/pieces/Neo/*.png) —
+  shaded gray-on-black art with a real outline, confirmed as what
+  uiPieceSrc() actually serves live.
+
+  Elixir icon is the real cut art (small-icons/elixir-small.webp) — measured at
+  hue 273.6°, within 3° of the locked ELIXIR token (270.7°). LOCKED: 20px to
+  the right of the WHOLE avatar/name/rating/delta block, icon + balance only
+  (no /max).
+
+  LOCKED this pass:
+  - Captions ("Captured" / "Exhausted") under each group — confirmed good,
+    including under a single piece (see the singleton example below).
+  - The HP heart badge on exhausted pieces is REJECTED — tried at group scale,
+    then per-piece, then toggleable; dropped entirely. Exhausted pieces are
+    plain icons, distinguished from captured only by grouping + caption.
+  - A captured/exhausted group (icons + its caption) only renders when it has
+    at least one piece. No empty "Captured" label with nothing under it, no
+    stray divider with nothing on one side of it. See the empty/partial-state
+    examples below.
+  - Captions are HP-variant-only. Standard (non-HP) chess keeps today's bare
+    captured tray, no caption — there's no "exhausted" category to
+    disambiguate from in a game where pieces can't self-exhaust, so a
+    "Captured" label there has no job to do. See the standard-chess example.
+
+  Icon size: 28px. Narrow-width test rows dropped earlier this session —
+  target is ~700px, so only that width is shown.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PlayerRow — exhausted + elixir fit test</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/600.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/cinzel/700.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/eb-garamond/400.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/500.css" />
+<link rel="stylesheet" href="../node_modules/@fontsource/roboto/700.css" />
+<style>
+  :root {
+    --surface-black:#0e0c0a; --surface-900:#16130f; --surface-800:#211c17;
+    --surface-700:#2c251e; --surface-border:#4e4133;
+    --text-primary:#f2e9d8; --text-secondary:#c3b39a; --text-muted:#9a8b74;
+    --accent-primary:#c9a227; --accent-bright:#e0bf6a;
+    --color-success:#6f9e4c;
+    --elixir-text:#bf7bff;
+    --font-display:'Cinzel',Georgia,serif; --font-body:'EB Garamond',Georgia,serif;
+    --font-numeric:'Roboto',system-ui,sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--surface-900); font-family:var(--font-body); color:var(--text-primary); padding:28px 24px 60px; }
+  h1 { font-family:var(--font-display); font-size:19px; font-weight:600; margin:0 0 6px; letter-spacing:.02em; }
+  h2 { font-family:var(--font-display); font-size:14.5px; font-weight:600; color:var(--accent-bright); margin:34px 0 4px; letter-spacing:.03em; }
+  p.note { color:var(--text-muted); font-size:13px; margin:0 0 8px; max-width:760px; line-height:1.55; }
+  .cap { color:var(--text-muted); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; margin:0 0 6px; font-family:var(--font-display); font-weight:600; }
+  .test-row { margin-bottom:14px; }
+
+  /* ---- PlayerRow shell (mirrors GamePage.tsx's real sx) ---- */
+  .row {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:8px; border-radius:12px; background:var(--surface-black);
+    border:1px solid var(--surface-border); overflow:hidden;
+    width:700px;
+  }
+  .row.tomove { border-color:var(--accent-bright); }
+
+  /* ---- leftzone: the avatar/name/rating/delta block, PLUS elixir right
+     after it — grouped in their own flex container (no `justify-content:
+     space-between` here) so elixir's 20px margin is measured from the actual
+     end of that block, not stretched apart by the row's own space-between. ---- */
+  .leftzone { display:flex; align-items:center; }
+  .who { display:flex; align-items:center; }
+  .rim {
+    width:56px; height:56px; border-radius:50%; padding:4.5px; flex-shrink:0;
+    background:linear-gradient(145deg, var(--accent-bright) 0%, var(--accent-primary) 55%, var(--accent-primary) 100%);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.55), inset 0 -2px 3px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.5);
+    display:grid; place-items:center;
+  }
+  .rim .face { width:40px; height:40px; border-radius:50%; background:#4a3c2c; display:grid; place-items:center;
+    font-family:var(--font-numeric); font-weight:700; font-size:17px; color:var(--text-primary); }
+  .namecol { min-width:0; margin-left:10px; overflow:hidden; }
+  .name { font-weight:600; font-size:0.9rem; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rating { color:var(--text-muted); font-size:0.85rem; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .delta { font-weight:700; font-size:.85rem; font-variant-numeric:tabular-nums; color:var(--color-success); flex-shrink:0; margin-left:8px; }
+
+  /* ---- captured-piece strip: real captures only, per side's own color
+     scheme of what it captured, rendered exactly as the live app does. ---- */
+  .pieces { display:flex; align-items:center; }
+  .pieces .pgroup { display:flex; align-items:center; }
+  .pieces .pgroup + .pgroup { margin-left:7px; }
+  .pieces img { height:28px; width:auto; display:block; }
+  .pieces img + img { margin-left:-17px; }
+  .advantage { margin-left:5px; color:var(--text-secondary); font-size:.85rem; font-weight:700; }
+
+  /* ---- exhausted-piece strip: this side's OWN pieces, lost to their own HP
+     exhaustion, not the opponent's trophies. Same grouped-icon shape as
+     .pieces, natural piece color (no desaturation), no HP heart badge
+     (tried and rejected) — distinguished from captured only by being its own
+     separate group + caption. ---- */
+  .exhausted { display:flex; align-items:center; }
+  .exhausted .pgroup { display:flex; align-items:center; }
+  .exhausted .pgroup + .pgroup { margin-left:7px; }
+  .exhausted img { height:28px; width:auto; display:block; }
+  .exhausted img + img { margin-left:-17px; }
+  .divider { width:1px; align-self:stretch; background:var(--surface-border); flex-shrink:0; }
+
+  /* ---- group + caption: wraps a .pieces or .exhausted strip with a small
+     label underneath ("Captured" / "Exhausted"). Only used where the group
+     actually has a piece in it — an empty group and its caption are simply
+     omitted from the markup, not hidden with CSS, so there's no reserved
+     empty space either. ---- */
+  .group { display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .grouplabel { font-family:var(--font-display); font-size:9px; font-weight:600;
+    letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); }
+
+  /* ---- elixir: real cut art, no container — icon + balance only, no /max.
+     LOCKED: 20px to the right of the WHOLE avatar/name/rating/delta block. ---- */
+  .elixir { display:flex; align-items:center; gap:4px; margin-left:20px; flex-shrink:0; }
+  .elixir img { height:24px; width:auto; display:block; }
+  .elixir .val { font-family:var(--font-numeric); font-weight:700; font-size:.85rem; color:var(--elixir-text); font-variant-numeric:tabular-nums; }
+
+  /* ---- clock (mirrors the real light/dark plate) ---- */
+  .clock { flex-shrink:0; padding:4px 12px; border-radius:8px; font-family:monospace; font-size:1.15rem;
+    font-weight:700; letter-spacing:.06em; font-variant-numeric:tabular-nums; }
+  .clock.white { background:#ececec; color:#161616; border:1px solid #c9c9c9; }
+  .clock.black { background:#161616; color:#ececec; border:1px solid #3a3a3f; }
+
+  .right { display:flex; align-items:center; gap:12px; flex-shrink:0; }
+  .verdict { margin-top:10px; padding:9px 12px; border-radius:6px; background:var(--surface-800); border:1px solid var(--surface-border); font-size:12.5px; color:var(--text-secondary); line-height:1.5; max-width:700px; }
+  .verdict b { color:var(--text-primary); }
+</style>
+</head>
+<body>
+
+<h1>PlayerRow — fitting exhausted pieces + elixir balance</h1>
+<p class="note">
+  Target width is ~700px. Right-hand zone: captured — divider — exhausted — clock, each labeled
+  with a small caption underneath. Elixir — real cut art — sits 20px right of the
+  avatar/name/rating/delta block. LOCKED this pass: captions stay (confirmed good even for a
+  single piece — see the singleton row), the HP heart badge is dropped entirely (tried group-level
+  and per-piece, neither worked), a group + its caption only appears when it has ≥1 piece (see the
+  empty/partial-state rows), and captions only render for HP variants — standard chess keeps
+  today's bare tray, no caption (see that example too).
+</p>
+
+<h2>Standard (non-HP) chess — no captions, unchanged from today</h2>
+<p class="note">No exhausted category exists in a non-HP game, so there's nothing to disambiguate "Captured" from — caption omitted entirely, not just hidden.</p>
+<div class="test-row">
+  <div class="row tomove">
+    <div class="who">
+      <div class="rim"><div class="face">M</div></div>
+      <div class="namecol"><div class="name">Magnus</div><div class="rating">2380</div></div>
+    </div>
+    <div class="right">
+      <div class="pieces">
+        <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-pawn.png"><img src="../src/assets/images/pieces/Neo/black-pawn.png"></div>
+        <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-knight.png"></div>
+        <span class="advantage">+3</span>
+      </div>
+      <div class="clock white">4:52</div>
+    </div>
+  </div>
+</div>
+
+<h2>HP variant — captured + exhausted, captions, both present</h2>
+<div class="test-row">
+  <div class="row tomove">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">M</div></div>
+        <div class="namecol"><div class="name">Magnus</div><div class="rating">2380</div></div>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">6</span></div>
+    </div>
+    <div class="right">
+      <div class="group">
+        <div class="pieces">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-rook.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-knight.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-pawn.png"><img src="../src/assets/images/pieces/Neo/black-pawn.png"><img src="../src/assets/images/pieces/Neo/black-pawn.png"></div>
+          <span class="advantage">+6</span>
+        </div>
+        <div class="grouplabel">Captured</div>
+      </div>
+      <div class="divider"></div>
+      <div class="group">
+        <div class="exhausted">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-bishop.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-pawn.png"><img src="../src/assets/images/pieces/Neo/white-pawn.png"></div>
+        </div>
+        <div class="grouplabel">Exhausted</div>
+      </div>
+      <div class="clock white">4:52</div>
+    </div>
+  </div>
+</div>
+<div class="test-row">
+  <div class="row">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">H</div></div>
+        <div class="namecol"><div class="name">Hikaru</div><div class="rating">2410</div></div>
+        <span class="delta">+8</span>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">4</span></div>
+    </div>
+    <div class="right">
+      <div class="group">
+        <div class="pieces">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-rook.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-knight.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-pawn.png"><img src="../src/assets/images/pieces/Neo/white-pawn.png"><img src="../src/assets/images/pieces/Neo/white-pawn.png"></div>
+          <span class="advantage">+6</span>
+        </div>
+        <div class="grouplabel">Captured</div>
+      </div>
+      <div class="divider"></div>
+      <div class="group">
+        <div class="exhausted">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-bishop.png"></div>
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-pawn.png"><img src="../src/assets/images/pieces/Neo/black-pawn.png"></div>
+        </div>
+        <div class="grouplabel">Exhausted</div>
+      </div>
+      <div class="clock black">3:07</div>
+    </div>
+  </div>
+</div>
+
+<h2>HP variant — empty and partial states</h2>
+<p class="note">A group (icons + caption) only renders when it has ≥1 piece. No divider appears unless both sides of it have something to separate.</p>
+
+<div class="test-row"><div class="cap">neither captured nor exhausted (early game)</div>
+  <div class="row">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">F</div></div>
+        <div class="namecol"><div class="name">Fabiano</div><div class="rating">2340</div></div>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">2</span></div>
+    </div>
+    <div class="right">
+      <div class="clock white">14:58</div>
+    </div>
+  </div>
+</div>
+
+<div class="test-row"><div class="cap">captured only, nothing exhausted yet</div>
+  <div class="row">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">F</div></div>
+        <div class="namecol"><div class="name">Fabiano</div><div class="rating">2340</div></div>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">3</span></div>
+    </div>
+    <div class="right">
+      <div class="group">
+        <div class="pieces">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-pawn.png"></div>
+        </div>
+        <div class="grouplabel">Captured</div>
+      </div>
+      <div class="clock white">13:20</div>
+    </div>
+  </div>
+</div>
+
+<div class="test-row"><div class="cap">exhausted only, nothing captured yet</div>
+  <div class="row">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">F</div></div>
+        <div class="namecol"><div class="name">Fabiano</div><div class="rating">2340</div></div>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">5</span></div>
+    </div>
+    <div class="right">
+      <div class="group">
+        <div class="exhausted">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-queen.png"></div>
+        </div>
+        <div class="grouplabel">Exhausted</div>
+      </div>
+      <div class="clock white">11:04</div>
+    </div>
+  </div>
+</div>
+
+<div class="test-row"><div class="cap">singleton — 1 captured, 1 exhausted (queen)</div>
+  <div class="row">
+    <div class="leftzone">
+      <div class="who">
+        <div class="rim"><div class="face">F</div></div>
+        <div class="namecol"><div class="name">Fabiano</div><div class="rating">2340</div></div>
+      </div>
+      <div class="elixir"><img src="../src/assets/images/small-icons/elixir-small.webp"><span class="val">8</span></div>
+    </div>
+    <div class="right">
+      <div class="group">
+        <div class="pieces">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/black-pawn.png"></div>
+        </div>
+        <div class="grouplabel">Captured</div>
+      </div>
+      <div class="divider"></div>
+      <div class="group">
+        <div class="exhausted">
+          <div class="pgroup"><img src="../src/assets/images/pieces/Neo/white-queen.png"></div>
+        </div>
+        <div class="grouplabel">Exhausted</div>
+      </div>
+      <div class="clock white">2:15</div>
+    </div>
+  </div>
+</div>
+
+<div class="verdict"><b>Locked:</b> captions (HP variants only, omitted when empty), no heart badge. Next: confirm this whole set reads correctly against a real game's data rather than these hand-picked examples.</div>
+
+</body>
+</html>

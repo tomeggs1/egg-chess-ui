@@ -1,0 +1,511 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Piece hover info — prototype v3</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=EB+Garamond:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --surface-black:#0e0c0a;
+    --surface-900:#16130f;
+    --surface-800:#211c17;
+    --surface-700:#2c251e;
+    --surface-border:#4e4133;
+    --text-primary:#f2e9d8;
+    --text-secondary:#c3b39a;
+    --text-muted:#9a8b74;
+    --success:#6f9e4c;
+    --error:#ff6b35;
+    --elixir-fill:#a855f7;
+    --elixir-text:#bf7bff;
+    --radius-md:3px;
+    --sq-light:#ddcda6;
+    --sq-dark:#9d7f57;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    padding:40px;
+    background:var(--surface-black);
+    font-family:'EB Garamond',serif;
+    color:var(--text-primary);
+  }
+  h1{
+    font-family:'Cinzel',serif;
+    font-size:16px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    margin:0 0 4px;
+  }
+  .note{
+    font-size:13px;
+    color:var(--text-muted);
+    margin:0 0 20px;
+    max-width:820px;
+    line-height:1.5;
+  }
+  .note b{ color:var(--text-secondary); }
+
+  .stage{
+    display:flex;
+    align-items:flex-start;
+    gap:24px;
+  }
+
+  .board-frame{
+    display:inline-block;
+    padding:10px;
+    border-radius:8px;
+    background:linear-gradient(160deg, #3a3128, var(--surface-900));
+    box-shadow:inset 0 0 0 1px var(--surface-border);
+  }
+  .board{
+    display:grid;
+    grid-template-columns:repeat(8, 64px);
+    grid-template-rows:repeat(8, 64px);
+  }
+  .sq{
+    position:relative;
+    display:flex;
+    align-items:flex-end;
+    justify-content:center;
+  }
+  .sq.light{ background:var(--sq-light); }
+  .sq.dark{ background:var(--sq-dark); }
+  .piece{
+    position:relative;
+    height:82%;
+    margin-bottom:8%;
+    cursor:pointer;
+  }
+  .piece img.art{ height:100%; width:auto; display:block; pointer-events:none; }
+  .piece.selected img.art{ transform:translateY(-6%) scale(1.06); filter:drop-shadow(0 5px 4px rgba(0,0,0,.5)); }
+  .piece.selected{ z-index:10; }
+
+  .hp-badge{ position:absolute; bottom:-2%; right:-2%; width:24px; height:24px; z-index:2; }
+  .hp-badge img{ width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+  .enchant-row{ position:absolute; top:-4%; right:-4%; display:flex; flex-direction:row-reverse; gap:3px; z-index:2; }
+  .enchant-row img{ width:16px; height:16px; object-fit:contain; filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)); }
+  .enchant-row .turns{
+    position:absolute; bottom:-3px; right:-3px; width:10px; height:10px; border-radius:50%;
+    background:var(--elixir-fill); color:#fff; font-size:7px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; box-shadow:0 0 3px rgba(0,0,0,.6);
+  }
+
+  /* Hover: enchantments-only pill — unchanged from v2 */
+  .hover-pill{
+    position:absolute; bottom:100%; left:50%; transform:translate(-50%, -8px);
+    display:inline-flex; align-items:center; gap:7px; white-space:nowrap;
+    background:var(--surface-900); border:1px solid var(--surface-border); border-radius:999px;
+    box-shadow:0 6px 16px rgba(0,0,0,.5); padding:4px 11px; z-index:20;
+    opacity:0; pointer-events:none; transition:opacity .13s ease, transform .13s ease;
+  }
+  .piece:hover .hover-pill{ opacity:1; transform:translate(-50%, -12px); }
+  .piece.selected .hover-pill{ opacity:0; }
+  .hover-pill .ench-chip{ display:inline-flex; align-items:center; gap:3px; font-size:11px; color:var(--text-secondary); }
+  .hover-pill .ench-chip img{ width:14px; height:14px; }
+
+  /* ============================= SIDEBAR ============================= */
+  /* The outer box is what the overlay centers against — it does NOT scroll
+     itself, so the overlay (a sibling of .sidebar-scroll, not a descendant of
+     it) stays fixed in the middle of the visible sidebar no matter how far
+     the content underneath is scrolled. */
+  .sidebar{
+    position:relative;
+    width:300px;
+    height:590px; /* roughly matches the board height at this square size */
+    flex-shrink:0;
+  }
+  .sidebar-scroll{
+    height:100%;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    overflow-y:auto;
+  }
+  .panel{
+    background:var(--surface-black);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    padding:10px 12px;
+    flex-shrink:0;
+  }
+  .panel-title{
+    font-family:'Cinzel',serif;
+    font-size:10.5px;
+    letter-spacing:.07em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    margin:0 0 8px;
+  }
+
+  .status-panel{
+    text-align:center;
+    font-size:12.5px;
+    color:var(--text-secondary);
+  }
+
+  /* Dims the sidebar's own content behind the card — confined to the sidebar's
+     own bounds (position:absolute against .sidebar, not the page), so the
+     board is never touched by it either. Clicking it closes, same as clicking
+     empty board space does. */
+  .stat-backdrop{
+    position:absolute;
+    inset:0;
+    background:rgba(0,0,0,.55);
+    z-index:29;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .13s ease;
+  }
+  .stat-backdrop.open{ opacity:1; pointer-events:auto; }
+
+  /* Centered in the SIDEBAR's own viewport (.sidebar, not .sidebar-scroll) —
+     a sibling of the scrolling content, so it neither scrolls away with it
+     nor reflows it when it opens/closes. */
+  .stat-overlay{
+    position:absolute;
+    top:50%;
+    left:0;
+    right:0;
+    background:var(--surface-900);
+    border:1px solid var(--elixir-fill);
+    border-radius:var(--radius-md);
+    box-shadow:0 10px 28px rgba(0,0,0,.6);
+    padding:10px 12px;
+    z-index:30;
+    opacity:0;
+    transform:translateY(-50%) scale(.98);
+    pointer-events:none;
+    transition:opacity .13s ease, transform .13s ease;
+  }
+  .stat-overlay.open{
+    opacity:1;
+    transform:translateY(-50%) scale(1);
+    pointer-events:auto;
+  }
+  .stat-overlay .title{
+    font-family:'Cinzel',serif;
+    font-size:12.5px;
+    font-weight:700;
+    color:var(--text-primary);
+    margin-bottom:6px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .stat-overlay .close{
+    cursor:pointer;
+    color:var(--text-muted);
+    font-size:14px;
+    line-height:1;
+  }
+  .stat-overlay .close:hover{ color:var(--text-primary); }
+  .stat-overlay .hp-row{ display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+  .stat-overlay .hp-row img{ width:16px; height:16px; }
+  .stat-overlay .hp-text{ font-size:12px; color:var(--text-secondary); }
+  .stat-overlay .hp-bar{ flex:1; height:5px; border-radius:999px; background:var(--surface-700); overflow:hidden; }
+  .stat-overlay .hp-bar-fill{ height:100%; border-radius:999px; }
+  .stat-overlay hr{ border:none; border-top:1px solid var(--surface-border); margin:6px 0; }
+  .stat-overlay .ench-row{ display:flex; align-items:center; gap:7px; padding:3px 0; }
+  .stat-overlay .ench-row img{ width:18px; height:18px; flex:0 0 auto; }
+  .stat-overlay .ench-name{ font-family:'Cinzel',serif; font-size:11px; color:var(--text-primary); }
+  .stat-overlay .ench-status{ font-size:10.5px; color:var(--text-muted); }
+  .stat-overlay .none{ font-size:11px; color:var(--text-muted); font-style:italic; }
+
+  /* Mock move list */
+  .move-row{
+    display:flex;
+    justify-content:space-between;
+    font-size:12px;
+    color:var(--text-secondary);
+    padding:3px 2px;
+  }
+  .move-row:nth-child(odd){ background:rgba(255,255,255,.02); }
+
+  /* Mock elixir shop — deliberately long, to demonstrate the room crunch */
+  .item-row{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:6px 4px;
+    border-bottom:1px solid var(--surface-border);
+    font-size:11.5px;
+    color:var(--text-secondary);
+  }
+  .item-row:last-child{ border-bottom:none; }
+  .item-dot{ width:8px; height:8px; border-radius:50%; background:var(--elixir-fill); flex-shrink:0; }
+
+  .mock-btn{
+    display:inline-block;
+    font-family:'Cinzel',serif;
+    font-size:10.5px;
+    letter-spacing:.05em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    background:var(--surface-700);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    padding:6px 10px;
+    margin-right:6px;
+  }
+
+  .callouts{
+    margin-top:32px;
+    display:flex;
+    gap:20px;
+    flex-wrap:wrap;
+    max-width:640px;
+  }
+  .callout-box{
+    width:300px;
+    background:var(--surface-900);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    padding:14px;
+  }
+  .callout-box h3{
+    font-family:'Cinzel',serif;
+    font-size:12px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--elixir-text);
+    margin:0 0 8px;
+  }
+  .callout-box p{
+    font-size:12.5px;
+    color:var(--text-muted);
+    line-height:1.5;
+    margin:0;
+  }
+</style>
+</head>
+<body>
+
+  <h1>Piece hover info — prototype v3 (centered sidebar overlay)</h1>
+  <p class="note">
+    Hover a piece with active enchantments for the small pill (unchanged from
+    before). <b>Click</b> a piece now instead: the full stat card opens
+    vertically centered in the sidebar, with a dimmed backdrop behind it
+    (confined to the sidebar's own bounds — the board is never touched) —
+    never pushing the move list / Elixir Shop / controls, since it's a sibling
+    of the scrolling content, not part of it. Scroll the sidebar (it's
+    deliberately packed with mock content) and open the card again to confirm
+    it stays centered regardless of scroll position. Not wired to React — a
+    throwaway design reference only, per the prototype-as-HTML convention.
+  </p>
+
+  <div class="stage">
+    <div class="board-frame">
+      <div class="board" id="board"></div>
+    </div>
+
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-scroll">
+        <div class="panel status-panel">
+          <span class="status-text">White to move</span>
+        </div>
+
+        <div class="panel">
+          <p class="panel-title">Move List</p>
+          <div id="moveList"></div>
+        </div>
+
+        <div class="panel">
+          <p class="panel-title">Elixir Shop</p>
+          <div id="itemList"></div>
+        </div>
+
+        <div class="panel">
+          <p class="panel-title">Game Controls</p>
+          <span class="mock-btn">Offer draw</span>
+          <span class="mock-btn">Resign</span>
+        </div>
+      </div>
+
+      <div class="stat-backdrop" id="statBackdrop" onclick="deselectAllPublic()"></div>
+      <div class="stat-overlay" id="statOverlay"></div>
+    </div>
+  </div>
+
+  <div class="callouts">
+    <div class="callout-box">
+      <h3>Why this works</h3>
+      <p>
+        The status panel keeps its normal one-line height at all times — the
+        overlay is positioned <code>absolute</code> against it, so opening or
+        closing the stat card never reflows anything below. It does briefly
+        cover the top of the move list while open, which is an acceptable
+        trade: that's your own sidebar, not the board you're trying to click.
+      </p>
+    </div>
+  </div>
+
+<script>
+  const NEO = (color, type) => `../src/assets/images/pieces/Neo/${color}-${type}-md.webp`;
+  const HEART = (max, cur) => `../src/assets/images/hp-hearts/hp${max}-${cur}-sm.webp`;
+  const ENCH_ICON = (code) => `../src/assets/images/elixir-items/${code.toLowerCase().replace(/_/g,"-")}.webp`;
+  const ENCH_NAME = { SWORD:"Sword", SHIELD:"Shield", VENGEANCE:"Vengeance", WARD:"Ward", IMMUNITY:"Immunity" };
+  const ENCH_STATUS = {
+    SWORD:"Ready — next capture free",
+    SHIELD:"Ready — blocks next hit",
+    VENGEANCE:"Armed — punishes its capture",
+  };
+
+  const PIECES = [
+    { file:1, rank:6, color:"white", type:"knight", hp:{max:5,cur:3}, ench:[] },
+    { file:2, rank:6, color:"white", type:"rook", hp:{max:3,cur:1}, ench:[{code:"SWORD"}] },
+    { file:3, rank:6, color:"white", type:"bishop", hp:{max:4,cur:4}, ench:[{code:"WARD",turns:1},{code:"SHIELD"}] },
+    { file:4, rank:6, color:"white", type:"queen", hp:{max:6,cur:2}, ench:[{code:"IMMUNITY",turns:3},{code:"VENGEANCE"}] },
+    { file:6, rank:6, color:"white", type:"pawn", hp:{max:2,cur:2}, ench:[] },
+    { file:3, rank:1, color:"black", type:"king", hp:{max:5,cur:5}, ench:[] },
+  ];
+
+  function pieceAt(f, r){ return PIECES.find(p => p.file===f && p.rank===r); }
+  function hpFrac(hp){ return `${hp.cur}/${hp.max}`; }
+  function hpColor(hp){
+    const pct = hp.cur / hp.max;
+    if (pct <= 0.34) return "var(--error)";
+    if (pct >= 0.99) return "var(--success)";
+    return "var(--elixir-text)";
+  }
+
+  function buildBoard(){
+    const board = document.getElementById("board");
+    for (let r = 7; r >= 0; r--){
+      for (let f = 0; f < 8; f++){
+        const sq = document.createElement("div");
+        sq.className = "sq " + (((f+r)%2===1) ? "light" : "dark");
+        const p = pieceAt(f, r);
+        if (p) sq.appendChild(buildPiece(p));
+        board.appendChild(sq);
+      }
+    }
+    board.addEventListener("click", (e) => {
+      if (e.target === board || e.target.classList.contains("sq")) deselectAll();
+    });
+  }
+
+  function deselectAll(){
+    document.querySelectorAll(".piece.selected").forEach(el => el.classList.remove("selected"));
+    closeOverlay();
+  }
+
+  function closeOverlay(){
+    document.getElementById("statOverlay").classList.remove("open");
+    document.getElementById("statBackdrop").classList.remove("open");
+  }
+
+  function openOverlay(p){
+    const overlay = document.getElementById("statOverlay");
+    overlay.innerHTML = `
+      <div class="title">
+        <span>${p.color[0].toUpperCase()+p.color.slice(1)} ${p.type[0].toUpperCase()+p.type.slice(1)}</span>
+        <span class="close" onclick="deselectAllPublic()">&times;</span>
+      </div>
+      <div class="hp-row">
+        <img src="${HEART(p.hp.max, p.hp.cur)}" alt="">
+        <div class="hp-bar"><div class="hp-bar-fill" style="width:${(p.hp.cur/p.hp.max*100)}%;background:${hpColor(p.hp)}"></div></div>
+        <div class="hp-text">${hpFrac(p.hp)}</div>
+      </div>
+      ${p.ench.length ? `<hr>` + p.ench.map(e => `
+        <div class="ench-row">
+          <img src="${ENCH_ICON(e.code)}" alt="">
+          <div>
+            <div class="ench-name">${ENCH_NAME[e.code]}</div>
+            <div class="ench-status">${e.turns != null ? `${e.turns} turn${e.turns>1?"s":""} left` : ENCH_STATUS[e.code]}</div>
+          </div>
+        </div>
+      `).join("") : `<div class="none">No active enchantments</div>`}
+    `;
+    overlay.classList.add("open");
+    document.getElementById("statBackdrop").classList.add("open");
+  }
+  window.deselectAllPublic = deselectAll;
+
+  function buildPiece(p){
+    const wrap = document.createElement("div");
+    wrap.className = "piece";
+    wrap.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasSelected = wrap.classList.contains("selected");
+      deselectAll();
+      if (!wasSelected){
+        wrap.classList.add("selected");
+        openOverlay(p);
+      }
+    });
+
+    const img = document.createElement("img");
+    img.className = "art";
+    img.src = NEO(p.color, p.type);
+    wrap.appendChild(img);
+
+    const hpBadge = document.createElement("div");
+    hpBadge.className = "hp-badge";
+    const hpImg = document.createElement("img");
+    hpImg.src = HEART(p.hp.max, p.hp.cur);
+    hpBadge.appendChild(hpImg);
+    wrap.appendChild(hpBadge);
+
+    if (p.ench.length){
+      const row = document.createElement("div");
+      row.className = "enchant-row";
+      p.ench.forEach(e => {
+        const box = document.createElement("div");
+        box.style.position = "relative";
+        const eImg = document.createElement("img");
+        eImg.src = ENCH_ICON(e.code);
+        box.appendChild(eImg);
+        if (e.turns != null){
+          const t = document.createElement("div");
+          t.className = "turns";
+          t.textContent = e.turns;
+          box.appendChild(t);
+        }
+        row.appendChild(box);
+      });
+      wrap.appendChild(row);
+
+      const pill = document.createElement("div");
+      pill.className = "hover-pill";
+      pill.innerHTML = p.ench.map(e => `
+        <span class="ench-chip"><img src="${ENCH_ICON(e.code)}" alt="">${ENCH_NAME[e.code]}${e.turns!=null?` ${e.turns}`:""}</span>
+      `).join("");
+      wrap.appendChild(pill);
+    }
+
+    return wrap;
+  }
+
+  function buildMoveList(){
+    const list = document.getElementById("moveList");
+    const moves = ["e4 e5","Nf3 Nc6","Bb5 a6","Ba4 Nf6","O-O Be7","Re1 b5","Bb3 d6","c3 O-O","h3 Nb8","d4 Nbd7"];
+    moves.forEach((m, i) => {
+      const row = document.createElement("div");
+      row.className = "move-row";
+      const [w,b] = m.split(" ");
+      row.innerHTML = `<span>${i+1}. ${w}</span><span>${b}</span>`;
+      list.appendChild(row);
+    });
+  }
+
+  function buildItemList(){
+    const list = document.getElementById("itemList");
+    const items = ["Mend","Rejuvenate","Royal Remedy","Transfusion","Revive","Sword","Shield","Vengeance","Ward","Immunity"];
+    items.forEach(name => {
+      const row = document.createElement("div");
+      row.className = "item-row";
+      row.innerHTML = `<span class="item-dot"></span><span>${name}</span>`;
+      list.appendChild(row);
+    });
+  }
+
+  buildBoard();
+  buildMoveList();
+  buildItemList();
+</script>
+
+</body>
+</html>

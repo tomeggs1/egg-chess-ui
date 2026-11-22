@@ -1,0 +1,226 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Board effect overlay — prototype</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=EB+Garamond:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --surface-black:#0e0c0a;
+    --surface-900:#16130f;
+    --surface-800:#211c17;
+    --surface-700:#2c251e;
+    --surface-600:#3a3128;
+    --surface-border:#4e4133;
+    --text-primary:#f2e9d8;
+    --text-secondary:#c3b39a;
+    --text-muted:#9a8b74;
+    --radius-md:3px;
+    --sq-light:#ddcda6;
+    --sq-dark:#9d7f57;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    padding:40px;
+    background:var(--surface-black);
+    font-family:'EB Garamond',serif;
+    color:var(--text-primary);
+  }
+  h1{
+    font-family:'Cinzel',serif;
+    font-size:16px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    margin:0 0 4px;
+  }
+  .note{
+    font-size:13px;
+    color:var(--text-muted);
+    margin:0 0 24px;
+    max-width:760px;
+    line-height:1.5;
+  }
+  .note b{ color:var(--text-secondary); }
+
+  .grid{ display:flex; flex-wrap:wrap; gap:28px; }
+  .variant{ display:flex; flex-direction:column; gap:10px; }
+  .variant-label{
+    font-family:'Cinzel',serif;
+    font-size:11px;
+    letter-spacing:.07em;
+    text-transform:uppercase;
+    color:var(--text-muted);
+  }
+  .variant-label b{ color:var(--text-secondary); }
+
+  .board-frame{
+    position:relative;
+    padding:10px;
+    border-radius:8px;
+    background:linear-gradient(160deg, var(--surface-600), var(--surface-900));
+    box-shadow:inset 0 0 0 1px var(--surface-border);
+  }
+  /* A real 4x4 checkerboard, not a single row — the whole point of this pass
+     is seeing one poisoned-empty square and one poisoned-piece square sitting
+     in their OWN neighborhoods of plain squares, since that's what exposed
+     the collision problem the single-row version hid (every square poisoned,
+     all the overlays bleeding into each other). */
+  .board{
+    display:grid;
+    grid-template-columns:repeat(4, 64px);
+    grid-template-rows:repeat(4, 64px);
+    position:relative;
+  }
+  .sq{
+    position:relative;
+    overflow:visible;
+  }
+  .sq.light{ background:var(--sq-light); }
+  .sq.dark{ background:var(--sq-dark); }
+  .sq img.piece{
+    position:absolute;
+    left:50%;
+    bottom:8%;
+    transform:translateX(-50%);
+    height:82%;
+    width:auto;
+    display:block;
+    z-index:2;
+    pointer-events:none;
+  }
+
+  /* the thing being tried: a full-square overlay image instead of a corner
+     badge. Sized a bit larger than the square itself (the source art's own
+     wispy edges bleed past a hard square boundary already) and allowed to
+     overflow slightly rather than getting clipped at the tile line. */
+  .sq img.effect{
+    position:absolute;
+    left:50%;
+    top:50%;
+    transform:translate(-50%, -50%);
+    width:128%;
+    height:128%;
+    object-fit:contain;
+    pointer-events:none;
+    z-index:1;
+  }
+  .sq.clip img.effect{
+    width:100%;
+    height:100%;
+    z-index:1;
+  }
+  .sq.under-piece img.effect{ z-index:1; }
+  .sq.over-piece img.effect{ z-index:3; }
+  .sq.dim img.effect{ opacity:.55; }
+
+  .corner-badge{
+    position:absolute;
+    left:4%;
+    bottom:4%;
+    width:26%;
+    aspect-ratio:1;
+    z-index:5;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .corner-badge img{
+    width:100%;
+    height:100%;
+    object-fit:contain;
+    filter:drop-shadow(0 1px 2px rgba(0,0,0,.6));
+  }
+</style>
+</head>
+<body>
+
+<h1>Board Effect Overlay — Poison</h1>
+<p class="note">
+  Trying <b>poison_overlay.png</b> as a full-square overlay instead of the current bottom-left corner
+  badge. Each board below is a real 4×4 checkerboard with only TWO poisoned squares — one empty, one
+  with a piece standing on it — set apart from each other so the overlays don't collide and you can
+  judge each square's treatment in isolation. The current real implementation (corner badge) is shown
+  first for reference.
+</p>
+
+<div class="grid" id="grid"></div>
+
+<script>
+  // Poisoned squares: [row, col]. Kept far apart (opposite corners-ish) so
+  // one square's overlay bleed never touches the other's.
+  const POISON_EMPTY = [0, 1];
+  const POISON_PIECE = [3, 2];
+
+  const VARIANTS = [
+    { label: "Current: <b>corner badge</b>", kind: "badge" },
+    { label: "A: full overlay, <b>overflowing past the tile</b> (128%)", classes: ["overflow"] },
+    { label: "B: full overlay, <b>clipped to the tile</b> (100%)", classes: ["clip"] },
+    { label: "C: overlay <b>under</b> the piece, full opacity", classes: ["overflow", "under-piece"] },
+    { label: "D: overlay <b>over</b> the piece, full opacity", classes: ["overflow", "over-piece"] },
+    { label: "E: overlay under piece, <b>dimmed</b> (55% opacity)", classes: ["overflow", "under-piece", "dim"] },
+  ];
+
+  const grid = document.getElementById("grid");
+
+  for (const variant of VARIANTS) {
+    const wrap = document.createElement("div");
+    wrap.className = "variant";
+
+    const label = document.createElement("div");
+    label.className = "variant-label";
+    label.innerHTML = variant.label;
+    wrap.appendChild(label);
+
+    const frame = document.createElement("div");
+    frame.className = "board-frame";
+    const board = document.createElement("div");
+    board.className = "board";
+    frame.appendChild(board);
+    wrap.appendChild(frame);
+
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        const sq = document.createElement("div");
+        const isEmpty = row === POISON_EMPTY[0] && col === POISON_EMPTY[1];
+        const isPiece = row === POISON_PIECE[0] && col === POISON_PIECE[1];
+        const isPoisoned = isEmpty || isPiece;
+        sq.className = `sq ${(row + col) % 2 === 0 ? "light" : "dark"}`;
+        if (isPoisoned && variant.classes) {
+          sq.classList.add(...variant.classes);
+        }
+
+        if (isPoisoned) {
+          if (variant.kind === "badge") {
+            const badge = document.createElement("div");
+            badge.className = "corner-badge";
+            const img = document.createElement("img");
+            img.src = "poison_overlay.png";
+            badge.appendChild(img);
+            sq.appendChild(badge);
+          } else {
+            const eff = document.createElement("img");
+            eff.className = "effect";
+            eff.src = "poison_overlay.png";
+            sq.appendChild(eff);
+          }
+        }
+
+        if (isPiece) {
+          const p = document.createElement("img");
+          p.className = "piece";
+          p.src = "../src/assets/images/pieces/Neo/white-knight-md.webp";
+          sq.appendChild(p);
+        }
+
+        board.appendChild(sq);
+      }
+    }
+
+    grid.appendChild(wrap);
+  }
+</script>
+
+</body>
+</html>

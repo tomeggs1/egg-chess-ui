@@ -1,0 +1,689 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Elixir targeting mode — prototype</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=EB+Garamond:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --surface-black:#0e0c0a;
+    --surface-900:#16130f;
+    --surface-800:#211c17;
+    --surface-700:#2c251e;
+    --surface-600:#3a3128;
+    --surface-border:#4e4133;
+    --text-primary:#f2e9d8;
+    --text-secondary:#c3b39a;
+    --text-muted:#9a8b74;
+    --success:#6f9e4c;
+    --info:#7e93a8;
+    --elixir-fill:#a855f7;
+    --elixir-text:#bf7bff;
+    --radius-md:3px;
+    --border-width:2px;
+    --sq-light:#ddcda6;
+    --sq-dark:#9d7f57;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    padding:40px;
+    background:var(--surface-black);
+    font-family:'EB Garamond',serif;
+    color:var(--text-primary);
+  }
+  h1{
+    font-family:'Cinzel',serif;
+    font-size:16px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    margin:0 0 4px;
+  }
+  .note{
+    font-size:13px;
+    color:var(--text-muted);
+    margin:0 0 20px;
+    max-width:760px;
+    line-height:1.5;
+  }
+  .note b{ color:var(--text-secondary); }
+  .controls{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:24px;
+  }
+  .reset-btn{
+    font-family:'Cinzel',serif;
+    font-size:11px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    background:var(--surface-800);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    padding:6px 12px;
+    cursor:pointer;
+  }
+  .reset-btn:hover{ border-color:var(--elixir-fill); color:var(--text-primary); }
+  .hint{ font-size:12px; color:var(--text-muted); }
+
+  .stage{
+    display:flex;
+    align-items:flex-start;
+    gap:28px;
+  }
+
+  /* ============================= BOARD ============================= */
+  .board-col{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+  }
+  .board-frame{
+    position:relative;
+    padding:10px;
+    border-radius:8px;
+    background:linear-gradient(160deg, var(--surface-600), var(--surface-900));
+    box-shadow:inset 0 0 0 1px var(--surface-border);
+    transition:box-shadow .25s ease;
+  }
+  .board-frame.armed{
+    box-shadow:inset 0 0 0 1px var(--surface-border), 0 0 24px -2px rgba(168,85,247,.55);
+  }
+  .board{
+    display:grid;
+    grid-template-columns:repeat(8, 56px);
+    grid-template-rows:repeat(8, 56px);
+    position:relative;
+  }
+  .sq{
+    position:relative;
+    transition:filter .18s ease;
+  }
+  .sq.light{ background:var(--sq-light); }
+  .sq.dark{ background:var(--sq-dark); }
+  /* Standing near the bottom of the square, NOT vertically centered — same as
+     the real board's "tall art" positioning. That gap below the piece is
+     exactly where the check-style foot-glow is meant to peek through; a
+     centered piece would cover it almost entirely, which is what was
+     actually hiding the pulse before this fix. */
+  .sq img{
+    position:absolute;
+    left:50%;
+    bottom:8%;
+    transform:translateX(-50%);
+    height:82%;
+    width:auto;
+    display:block;
+    z-index:2;
+    pointer-events:none;
+  }
+
+  /* dim everything while still PICKING targets, EXCEPT valid/picked squares.
+     Once ready (all targets picked), the board goes back to normal — see
+     .board.ready below — so the player can select and move ANY piece, not
+     just the one(s) targeted by the cast. */
+  .board.targeting .sq{ filter:brightness(.45) saturate(.6); }
+  .board.targeting .sq.valid,
+  .board.targeting .sq.picked{ filter:none; }
+
+  /* valid target: just the pulsing glow layer from check's treatment
+     (Board.tsx's CHECK_GLOW), no wash, no ring. Bottom-anchored at the
+     piece's "feet" rather than centered — that positioning is what keeps it
+     visible even though the piece art covers most of the square. */
+  .sq.valid{ cursor:pointer; }
+  .sq.valid::before{
+    content:"";
+    position:absolute;
+    left:50%;
+    bottom:4%;
+    width:80%;
+    height:42%;
+    transform:translateX(-50%);
+    border-radius:50%;
+    background:radial-gradient(ellipse at center, rgba(168,85,247,.9) 0%, rgba(168,85,247,.45) 40%, rgba(168,85,247,0) 72%);
+    filter:blur(1px);
+    z-index:1;
+    animation:validGlowPulse 1.3s ease-in-out infinite;
+  }
+  @keyframes validGlowPulse{
+    0%,100%{ opacity:.35; transform:translateX(-50%) scale(.85); }
+    50%{ opacity:.9; transform:translateX(-50%) scale(1.1); }
+  }
+
+  /* move-selection highlight (the READY phase's normal piece-select, once
+     the board has un-dimmed) — amber/gold, deliberately NOT violet, so
+     "which piece I'm about to move" never gets confused with "which piece
+     the cast targets." */
+  .sq.move-selected::before{
+    content:"";
+    position:absolute;
+    left:50%;
+    bottom:4%;
+    transform:translateX(-50%);
+    width:84%;
+    height:84%;
+    border-radius:50%;
+    box-shadow:0 0 0 3px #d9a94e, 0 0 10px 1px rgba(217,169,78,.6);
+    z-index:1;
+  }
+
+  /* picked target: solid ring, locked-in look (distinct from the soft glow) */
+  .sq.picked{ cursor:default; }
+  .sq.picked::before{
+    content:"";
+    position:absolute;
+    left:50%;
+    bottom:4%;
+    transform:translateX(-50%);
+    width:84%;
+    height:84%;
+    border-radius:50%;
+    box-shadow:0 0 0 3px var(--elixir-fill), 0 0 14px 2px rgba(168,85,247,.7);
+    z-index:1;
+  }
+  .sq.picked .pick-order{
+    position:absolute;
+    top:-6px;
+    right:-6px;
+    z-index:3;
+    width:18px;
+    height:18px;
+    border-radius:50%;
+    background:var(--elixir-fill);
+    color:#fff;
+    font-family:'Cinzel',serif;
+    font-size:11px;
+    font-weight:700;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow:0 0 6px rgba(0,0,0,.5);
+  }
+
+  /* one-shot bigger flourish on the frame the instant a pick lands, layered
+     over wherever the picked ring ends up (::before is already claimed by
+     .picked's static ring at that point, so this rides on ::after instead). */
+  @keyframes pickFlash{
+    0%{ box-shadow:0 0 0 0 rgba(168,85,247,.9); }
+    100%{ box-shadow:0 0 0 22px rgba(168,85,247,0); }
+  }
+  .sq.flash::after{ animation:pickFlash .5s ease-out; }
+
+  /* ============================= SIDE PANEL ============================= */
+  .side{
+    width:300px;
+    display:flex;
+    flex-direction:column;
+    gap:14px;
+    transition:opacity .18s ease;
+  }
+  .panel-block{
+    background:var(--surface-black);
+    border:1px solid var(--surface-border);
+    padding:14px;
+    border-radius:var(--radius-md);
+    transition:opacity .18s ease, filter .18s ease;
+  }
+  .panel-block.muted{ opacity:.4; filter:grayscale(.4); pointer-events:none; }
+  .panel-title{
+    font-family:'Cinzel',serif;
+    font-size:11px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-secondary);
+    margin:0 0 10px;
+  }
+
+  .shop-list{ display:flex; flex-direction:column; gap:6px; }
+  .card{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:6px 8px;
+    border-radius:var(--radius-md);
+    background:var(--surface-700);
+    box-shadow:inset 0 0 0 2px var(--surface-border);
+    cursor:pointer;
+    transition:box-shadow .15s ease, background-color .15s ease;
+  }
+  .card:hover{ box-shadow:inset 0 0 0 2px var(--elixir-fill); }
+  .card.armed-card{
+    background:radial-gradient(120% 140% at 100% 50%, rgba(168,85,247,.22), transparent 65%), var(--surface-700);
+    box-shadow:inset 0 0 0 2px var(--elixir-fill), 0 0 14px -4px rgba(168,85,247,.55);
+  }
+  .card.armed-card:hover{ box-shadow:inset 0 0 0 2px var(--elixir-fill), 0 0 14px -4px rgba(168,85,247,.55); }
+  .card.other-disabled{ opacity:.4; cursor:default; pointer-events:none; }
+  .card .gem{
+    position:absolute; top:6px; right:8px; width:8px; height:8px;
+    background:var(--elixir-fill); transform:rotate(45deg);
+    box-shadow:0 0 6px 1px rgba(168,85,247,.8);
+  }
+  .card .icon-wrap{
+    position:relative; flex:0 0 auto; width:40px; height:40px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .card .icon-wrap::before{
+    content:""; position:absolute; inset:-10px;
+    background:radial-gradient(circle, transparent 0%, rgba(0,0,0,.55) 55%, rgba(0,0,0,0) 85%);
+    filter:blur(5px);
+  }
+  .card .icon-wrap img{ position:relative; z-index:1; height:38px; width:auto; }
+  .card .title{ font-family:'Cinzel',serif; font-size:13px; font-weight:700; }
+  .card .desc{ font-size:11px; color:var(--text-muted); line-height:1.25; }
+  .card .cost{
+    margin-left:auto; flex:0 0 auto; font-size:12px; color:var(--elixir-text);
+    background:var(--surface-900); padding:2px 7px; border-radius:999px;
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.6), inset 0 0 0 1px var(--surface-border);
+  }
+  .cancel-row{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-top:10px; padding-top:10px; border-top:1px solid var(--surface-border);
+    font-size:12px; color:var(--text-muted);
+  }
+  .cancel-row .cancel-btn{
+    font-family:'Cinzel',serif; font-size:11px; letter-spacing:.05em; text-transform:uppercase;
+    color:var(--text-secondary); background:var(--surface-800); border:1px solid var(--surface-border);
+    border-radius:var(--radius-md); padding:4px 10px; cursor:pointer;
+  }
+  .cancel-btn:hover{ border-color:var(--elixir-fill); color:var(--text-primary); }
+  .cancel-row.hide{ display:none; }
+
+  .fake-btn{
+    display:inline-block; font-family:'Cinzel',serif; font-size:11px; letter-spacing:.06em;
+    text-transform:uppercase; color:var(--text-secondary); background:var(--surface-700);
+    border:1px solid var(--surface-border); border-radius:var(--radius-md); padding:6px 12px; margin-right:6px;
+  }
+
+  /* ============================= STATIC CALLOUTS ============================= */
+  .callouts{
+    margin-top:40px;
+    display:flex;
+    gap:24px;
+    flex-wrap:wrap;
+  }
+  .callout-box{
+    width:300px;
+    background:var(--surface-900);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    padding:14px;
+  }
+  .callout-box h3{
+    font-family:'Cinzel',serif;
+    font-size:12px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--elixir-text);
+    margin:0 0 8px;
+  }
+  .callout-box p{
+    font-size:12.5px;
+    color:var(--text-muted);
+    line-height:1.5;
+    margin:0;
+  }
+
+  .toast{
+    position:fixed;
+    bottom:28px;
+    left:50%;
+    transform:translate(-50%, 8px);
+    background:var(--surface-800);
+    color:var(--elixir-text);
+    box-shadow:inset 0 0 0 1px var(--elixir-fill), 0 4px 18px rgba(0,0,0,.5);
+    padding:8px 16px;
+    border-radius:999px;
+    font-size:13px;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease;
+  }
+  .toast.show{ opacity:1; transform:translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+  <h1>Elixir targeting mode — prototype v2</h1>
+  <p class="note">
+    Interactive: click <b>Transfusion</b> in the panel to arm it, then click two
+    of your own (white) pieces on the board to complete the cast — watch the
+    valid-target pulse. Once both are picked, the board goes back to normal:
+    click any white piece to select it (gold ring, separate from the violet
+    cast markers) and click an empty square to "move" it there, which submits
+    the cast and clears everything. Cancel (in the panel) or <b>Esc</b> backs
+    out at any point before that. No separate banner this time — see the note
+    below on why. Not wired to React — a throwaway interaction reference
+    only, per the prototype-as-HTML convention.
+  </p>
+
+  <div class="controls">
+    <button class="reset-btn" onclick="resetDemo()">Reset demo</button>
+    <span class="hint">(Neo piece art, standard start — white pieces are the ones a Restoration item can target)</span>
+  </div>
+
+  <div class="stage">
+    <div class="board-col">
+      <div class="board-frame" id="boardFrame">
+        <div class="board" id="board"></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel-block" id="shopBlock">
+        <p class="panel-title">Elixir Shop</p>
+        <div class="shop-list" id="shopList"></div>
+        <div class="cancel-row hide" id="cancelRow">
+          <span id="cancelRowText">Pick 2 targets on the board…</span>
+          <button class="cancel-btn" onclick="cancelArm()">Cancel</button>
+        </div>
+      </div>
+
+      <div class="panel-block muted" id="controlsBlock">
+        <p class="panel-title">Game Controls</p>
+        <span class="fake-btn">Resign</span>
+        <span class="fake-btn">Offer draw</span>
+        <p style="font-size:11px;color:var(--text-muted);margin:8px 0 0;">
+          Disabled while a cast is armed — only the board and Cancel are live.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="callouts">
+    <div class="callout-box">
+      <h3>Why no banner this time</h3>
+      <p>
+        v1 had a text banner floating above the board. There's no real
+        vertical room for it between the player rows and the board without
+        shrinking the board, so this version drops it and relies on the
+        board's own dim/glow treatment plus the Elixir Shop panel's existing
+        "Pick N targets…/Cancel" line, which already sits right beside the
+        board.
+      </p>
+    </div>
+    <div class="callout-box">
+      <h3>Single-target items (Mend, Rejuvenate)</h3>
+      <p>
+        Same flow, one pick instead of two — arm, board dims, valid pieces glow,
+        one click locks it in with the solid ring, banner immediately reads
+        "Ready — make your move."
+      </p>
+    </div>
+    <div class="callout-box">
+      <h3>Zero-target items (Royal Remedy)</h3>
+      <p>
+        No board click needed — arming goes straight to "Ready — make your
+        move." The banner still shows so the mode itself stays unmistakable,
+        and your own king's square gets a passive (non-interactive) violet
+        glow as a preview of who's affected, so a normal-looking move doesn't
+        read as a bug.
+      </p>
+    </div>
+    <div class="callout-box">
+      <h3>Revive's special case</h3>
+      <p>
+        Its target is an <em>empty</em> square — an exhausted piece's home
+        square, not a square with a piece standing on it. Same violet glow
+        treatment applies to the empty square itself, which matters more here
+        than anywhere else: without it, "click an empty square" reads as
+        doing nothing.
+      </p>
+    </div>
+  </div>
+
+<script>
+  const FILES = 8, RANKS = 8;
+  const INITIAL = {
+    // rank 1 (white back rank) and rank 2 (white pawns)
+    "0,0":"white-rook","1,0":"white-knight","2,0":"white-bishop","3,0":"white-queen",
+    "4,0":"white-king","5,0":"white-bishop","6,0":"white-knight","7,0":"white-rook",
+    "0,1":"white-pawn","1,1":"white-pawn","2,1":"white-pawn","3,1":"white-pawn",
+    "4,1":"white-pawn","5,1":"white-pawn","6,1":"white-pawn","7,1":"white-pawn",
+    // rank 7-8 (black)
+    "0,6":"black-pawn","1,6":"black-pawn","2,6":"black-pawn","3,6":"black-pawn",
+    "4,6":"black-pawn","5,6":"black-pawn","6,6":"black-pawn","7,6":"black-pawn",
+    "0,7":"black-rook","1,7":"black-knight","2,7":"black-bishop","3,7":"black-queen",
+    "4,7":"black-king","5,7":"black-bishop","6,7":"black-knight","7,7":"black-rook",
+  };
+  let START = { ...INITIAL }; // mutated when the demo "submits" a move; reset restores INITIAL
+
+  const ITEMS = [
+    { code:"MEND", label:"Mend", cost:3, targetCount:1,
+      desc:"+1 HP to one of your pieces (not the king).",
+      icon:"mend" },
+    { code:"TRANSFUSION", label:"Transfusion", cost:2, targetCount:2,
+      desc:"Move 1 HP from one of your pieces to another (not the king).",
+      icon:"transfusion" },
+    { code:"ROYAL_REMEDY", label:"Royal Remedy", cost:6, targetCount:0,
+      desc:"+1 HP to your king.",
+      icon:"royal-remedy" },
+  ];
+
+  let armed = null;        // item def, or null
+  let targets = [];        // [{file,rank}, ...] picked so far
+  let moveFrom = null;      // {file,rank} of the piece selected to move, once ready
+
+  function pieceAt(file, rank){ return START[`${file},${rank}`]; }
+  function isReady(){ return !!armed && targets.length >= armed.targetCount; }
+  function isValidTarget(file, rank){
+    if (!armed || isReady()) return false;
+    const p = pieceAt(file, rank);
+    if (!p || !p.startsWith("white-") || p === "white-king") return false;
+    if (targets.some(t => t.file===file && t.rank===rank)) return false;
+    return true;
+  }
+
+  function buildBoard(){
+    const board = document.getElementById("board");
+    board.innerHTML = "";
+    // rank 7 at top down to rank 0 at bottom (white-at-bottom orientation)
+    for (let r = RANKS-1; r >= 0; r--){
+      for (let f = 0; f < FILES; f++){
+        const sq = document.createElement("div");
+        sq.className = "sq " + (((f+r)%2===1) ? "light" : "dark");
+        sq.dataset.file = f; sq.dataset.rank = r;
+        const p = pieceAt(f, r);
+        if (p){
+          const img = document.createElement("img");
+          img.src = `../src/assets/images/pieces/Neo/${p}-md.webp`;
+          img.alt = "";
+          sq.appendChild(img);
+        }
+        sq.addEventListener("click", () => onSquareClick(f, r));
+        board.appendChild(sq);
+      }
+    }
+  }
+
+  function buildShop(){
+    const list = document.getElementById("shopList");
+    list.innerHTML = "";
+    for (const item of ITEMS){
+      const card = document.createElement("div");
+      card.className = "card";
+      card.dataset.code = item.code;
+      card.innerHTML = `
+        <div class="icon-wrap"><img src="../src/assets/images/elixir-items/${item.icon}.webp" alt=""></div>
+        <div style="flex:1;min-width:0;">
+          <div class="title">${item.label}</div>
+          <div class="desc">${item.desc}</div>
+        </div>
+        <div class="cost">🧪 ${item.cost}</div>
+      `;
+      card.addEventListener("click", () => onArm(item));
+      list.appendChild(card);
+    }
+  }
+
+  function onArm(item){
+    if (armed && armed.code === item.code){ cancelArm(); return; }
+    armed = item;
+    targets = [];
+    moveFrom = null;
+    render();
+  }
+
+  function cancelArm(){
+    armed = null;
+    targets = [];
+    moveFrom = null;
+    render();
+  }
+
+  function showToast(msg){
+    const toast = document.getElementById("toast");
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove("show"), 2200);
+  }
+
+  function onSquareClick(file, rank){
+    if (!armed) return;
+
+    // Still picking the cast's own targets.
+    if (!isReady()){
+      if (!isValidTarget(file, rank)) return;
+      targets.push({file, rank});
+      render(true, file, rank);
+      return;
+    }
+
+    // Ready: this is now NORMAL move selection, same as any other turn — the
+    // cast's targets are independent of which piece actually moves.
+    if (moveFrom){
+      if (moveFrom.file === file && moveFrom.rank === rank){
+        moveFrom = null; // clicking the same piece again deselects it
+        render();
+        return;
+      }
+      const dest = pieceAt(file, rank);
+      if (dest && dest.startsWith("white-")){
+        // clicked another own piece: re-select instead of moving there
+        moveFrom = {file, rank};
+        render();
+        return;
+      }
+      // "submit the move" — relocate the piece, then clear the cast: the
+      // targets stay applied, but the armed/picking state is done.
+      const piece = pieceAt(moveFrom.file, moveFrom.rank);
+      delete START[`${moveFrom.file},${moveFrom.rank}`];
+      START[`${file},${rank}`] = piece;
+      const castLabel = armed.label;
+      armed = null; targets = []; moveFrom = null;
+      buildBoard();
+      render();
+      showToast(`Move submitted — ${castLabel} cast applied.`);
+      return;
+    }
+
+    const p = pieceAt(file, rank);
+    if (p && p.startsWith("white-")){
+      moveFrom = {file, rank};
+      render();
+    }
+  }
+
+  function render(justPicked, pf, pr){
+    const board = document.getElementById("board");
+    const frame = document.getElementById("boardFrame");
+    const cancelRow = document.getElementById("cancelRow");
+    const cancelRowText = document.getElementById("cancelRowText");
+    const ready = isReady();
+
+    board.classList.toggle("targeting", !!armed && !ready);
+    board.classList.toggle("ready", !!armed && ready);
+    frame.classList.toggle("armed", !!armed);
+    cancelRow.classList.toggle("hide", !armed);
+
+    // shop cards
+    document.querySelectorAll(".card").forEach(card => {
+      const isArmedCard = armed && card.dataset.code === armed.code;
+      card.classList.toggle("armed-card", !!isArmedCard);
+      card.classList.toggle("other-disabled", !!armed && !isArmedCard);
+      const existingGem = card.querySelector(".gem");
+      if (isArmedCard && !existingGem){
+        const gem = document.createElement("div");
+        gem.className = "gem";
+        card.appendChild(gem);
+      } else if (!isArmedCard && existingGem){
+        existingGem.remove();
+      }
+    });
+
+    // squares
+    document.querySelectorAll(".sq").forEach(sq => {
+      const f = +sq.dataset.file, r = +sq.dataset.rank;
+      const picked = targets.some(t => t.file===f && t.rank===r);
+      const valid = !picked && isValidTarget(f, r);
+      const moveSelected = !!moveFrom && moveFrom.file === f && moveFrom.rank === r;
+      sq.classList.toggle("valid", valid);
+      sq.classList.toggle("picked", picked);
+      sq.classList.toggle("move-selected", moveSelected);
+      sq.classList.remove("flash");
+      const existingBadge = sq.querySelector(".pick-order");
+      if (existingBadge) existingBadge.remove();
+      if (picked){
+        const idx = targets.findIndex(t => t.file===f && t.rank===r);
+        const badge = document.createElement("div");
+        badge.className = "pick-order";
+        badge.textContent = idx + 1;
+        sq.appendChild(badge);
+      }
+    });
+
+    if (justPicked){
+      const flashSq = document.querySelector(`.sq[data-file="${pf}"][data-rank="${pr}"]`);
+      // restart the flash animation
+      requestAnimationFrame(() => flashSq && flashSq.classList.add("flash"));
+    }
+
+    // Elixir Shop's own inline status line — the only text cue now that
+    // there's no separate banner.
+    if (armed){
+      const remaining = armed.targetCount - targets.length;
+      cancelRowText.textContent = ready
+        ? "Ready — make your move"
+        : `Casting ${armed.label} — pick ${remaining} target${remaining>1?"s":""} on the board…`;
+    }
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") cancelArm();
+  });
+
+  function resetDemo(){
+    START = { ...INITIAL };
+    cancelArm();
+    buildBoard();
+  }
+
+  buildBoard();
+  buildShop();
+  render();
+
+  // Screenshot/QA helper only — jump straight to a chosen state via URL hash,
+  // e.g. file.html#demo=transfusion1 or #demo=transfusion2. Not part of the
+  // design; harmless to leave in a throwaway prototype.
+  (function autoDemo(){
+    const m = /demo=(\w+)/.exec(location.hash);
+    if (!m) return;
+    const step = m[1];
+    if (step === "transfusion1" || step === "transfusion2" || step === "moveselect" || step === "moved"){
+      onArm(ITEMS.find(i => i.code === "TRANSFUSION"));
+      onSquareClick(1, 0); // white knight (target 1)
+      if (step !== "transfusion1") onSquareClick(3, 1); // white pawn (target 2) -> ready
+      if (step === "moveselect" || step === "moved") onSquareClick(4, 1); // select e-pawn to move
+      if (step === "moved") onSquareClick(4, 3); // move it to an empty square -> submits
+    }
+  })();
+</script>
+
+</body>
+</html>
