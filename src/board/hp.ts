@@ -1,6 +1,10 @@
-// Hit points phase 1: deriving per-piece HP and self-exhausted pieces from
-// GameState.pieces/pieceHistory. Nothing here talks to the server — it's all
-// pure derivation from data the game state already carries.
+// Hit points phase 1: deriving per-piece HP from GameState.pieces/pieceHistory,
+// plus detecting the exact ply a piece was lost to its own HP exhaustion
+// (for the death animation). The cumulative "every exhausted piece so far"
+// list now comes straight from the server (GameState.exhaustedWhite/Black) —
+// it's authoritative and carries homeSquare, which can't be derived client-
+// side from pieceHistory (origin squares aren't in it). Nothing here talks to
+// the server — it's all pure derivation from data the game state carries.
 import type { PieceType } from "../data/pieceThemes";
 import type { PieceStateDto, WireMove } from "../api/games";
 import { squareName } from "./history";
@@ -19,7 +23,10 @@ export function seedStartingHp(
 ): PlacedPiece[] {
   return pieces.map((p) => {
     const max = hpByType[p.type];
-    return max == null ? p : { ...p, currentHp: max, maxHp: max };
+    // Elixir phase 2 (Revive): a piece's home square is simply wherever it
+    // started — seeded here, alongside HP, since this is the one place Board
+    // Explorer constructs the game's starting position.
+    return max == null ? p : { ...p, currentHp: max, maxHp: max, homeSquare: { file: p.file, rank: p.rank } };
   });
 }
 
@@ -38,7 +45,8 @@ export function maxHpByType(pieceHistory: PieceStateDto[][] | undefined): Partia
   return out;
 }
 
-/** Merge each piece's current/max HP onto its placed-piece entry, by square. */
+/** Merge each piece's current/max HP and active enchantments onto its
+ *  placed-piece entry, by square. */
 export function withHp(
   pieces: PlacedPiece[],
   stateAtPly: PieceStateDto[] | undefined,
@@ -48,8 +56,10 @@ export function withHp(
   const bySquare = new Map(stateAtPly.map((p) => [p.square, p] as const));
   return pieces.map((p) => {
     const dto = bySquare.get(squareName(p.file, p.rank));
-    if (!dto || dto.currentHp == null) return p;
-    return { ...p, currentHp: dto.currentHp, maxHp: maxByType[p.type] };
+    if (!dto) return p;
+    const enchantments = dto.enchantments?.length ? dto.enchantments : undefined;
+    if (dto.currentHp == null) return enchantments ? { ...p, enchantments } : p;
+    return { ...p, currentHp: dto.currentHp, maxHp: maxByType[p.type], enchantments };
   });
 }
 
@@ -95,29 +105,6 @@ function exhaustionOnPly(
     code: move.promotion ?? mover.code,
     hpBeforeRemoval: mover.currentHp,
   };
-}
-
-/**
- * Every piece lost to HP exhaustion (Option A self-removal) over the whole
- * game so far, split by the color that lost it — for merging into the
- * opponent's captured tray alongside genuine captures (locked decision: show
- * exhausted pieces the same as captured, for now). Opponent-captured pieces
- * are already tracked server-side (capturedByWhite/Black); this covers the
- * one thing that list can't: a piece removed by its own side's overuse.
- */
-export function exhaustedPieces(
-  moves: WireMove[] | undefined,
-  pieceHistory: PieceStateDto[][] | undefined,
-): { white: string[]; black: string[] } {
-  const white: string[] = [];
-  const black: string[] = [];
-  if (!moves || !pieceHistory) return { white, black };
-
-  for (let i = 0; i < moves.length; i++) {
-    const e = exhaustionOnPly(i, moves, pieceHistory);
-    if (e) (e.color === "white" ? white : black).push(e.code);
-  }
-  return { white, black };
 }
 
 /**
