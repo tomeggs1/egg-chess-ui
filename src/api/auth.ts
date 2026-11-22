@@ -17,6 +17,19 @@ export function login(credentials: LoginRequest): Promise<LoginResponse> {
   return api.post<LoginResponse>('/api/login', credentials)
 }
 
+// Confirms a mailed verification code. On success the service logs the player
+// in directly (same shape as /api/login), sparing a separate login right
+// after finishing signup or confirming from the "verify your email" prompt.
+export function verifyEmail(username: string, code: string): Promise<LoginResponse> {
+  return api.post<LoginResponse>('/api/players/verify-email', { username, code })
+}
+
+// Re-sends the verification code for a not-yet-verified account. The service
+// enforces a cooldown between sends (429 if called too soon).
+export function resendVerificationCode(username: string): Promise<void> {
+  return api.post<void>('/api/players/resend-verification', { username })
+}
+
 // Mirrors RegisterPlayerRequest on the service. username and password are
 // required; the rest are optional. email, when present, must be valid.
 export interface RegisterRequest {
@@ -43,6 +56,7 @@ export interface PlayerResponse {
   // Chosen preset avatar key, or null/absent for the default (initials).
   avatarKey?: string | null
   createdAt: string
+  isAdmin: boolean
 }
 
 export function register(player: RegisterRequest): Promise<PlayerResponse> {

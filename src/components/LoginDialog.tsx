@@ -17,6 +17,7 @@ import AppLogo from "../assets/images/hp-chess-nav-logo.webp";
 import { GameDialog } from "./GameDialog";
 import { GameButton } from "./GameButton";
 import { GameCheck } from "./GameCheck";
+import { VerifyEmailStep } from "./VerifyEmailStep";
 import { login } from "../api/auth";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -73,6 +74,10 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Set when /api/login blocks on an unverified account — switches the dialog
+  // into the same code-entry step SignUpDialog uses, rather than just showing
+  // an error the player has no way to act on from here.
+  const [needsVerification, setNeedsVerification] = useState(false);
   const { onLoginSuccess } = useAuth();
   const navigate = useNavigate();
 
@@ -84,12 +89,14 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
     setForm({ username: remembered, password: "", rememberMe: Boolean(remembered) });
     setMessage("");
     setShowPassword(false);
+    setNeedsVerification(false);
   }, [open]);
 
   function handleClose() {
     if (submitting) return;
     setMessage("");
     setForm(emptyForm);
+    setNeedsVerification(false);
     onClose();
   }
 
@@ -115,6 +122,11 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
       navigate("/dashboard");
     } catch (error) {
       setSubmitting(false);
+      if (error instanceof ApiError && error.status === 403) {
+        // Credentials were fine — the account just isn't verified yet.
+        setNeedsVerification(true);
+        return;
+      }
       const detail =
         error instanceof ApiError
           ? (error.detail ?? `Login failed (${error.status}).`)
@@ -132,6 +144,19 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
       title="Welcome back"
       subtitle={`Sign in to continue to ${APP_NAME}`}
     >
+        {needsVerification ? (
+          <VerifyEmailStep
+            username={form.username}
+            formId="login-verify-form"
+            onVerified={(result) => {
+              onLoginSuccess(result);
+              handleClose();
+              navigate("/dashboard");
+            }}
+            onCancel={() => setNeedsVerification(false)}
+            cancelLabel="Back"
+          />
+        ) : (
         <form id={DIALOG_FORM_ID} onSubmit={handleSubmit}>
           <Stack direction="column" sx={{ gap: "16px", mt: 1 }}>
             <TextField
@@ -229,6 +254,7 @@ export default function LoginDialog({ open, onClose }: LoginDialogProps) {
             </GameButton>
           </Stack>
         </form>
+        )}
     </GameDialog>
   );
 }

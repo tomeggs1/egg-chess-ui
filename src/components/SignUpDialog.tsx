@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Autocomplete,
@@ -20,6 +21,8 @@ import { ApiError } from "../api/client";
 import { GameButton } from "./GameButton";
 import { GameDialog } from "./GameDialog";
 import { AvatarPicker } from "./AvatarPicker";
+import { VerifyEmailStep } from "./VerifyEmailStep";
+import { useAuth } from "../auth/AuthContext";
 import { COUNTRIES } from "../data/countries";
 import {
   APP_NAME,
@@ -29,7 +32,7 @@ import {
   TEXT_PRIMARY,
 } from "../constants";
 
-type Status = "idle" | "submitting" | "success" | "error";
+type Status = "idle" | "submitting" | "verifying" | "error";
 
 interface SignUpDialogProps {
   open: boolean;
@@ -53,8 +56,10 @@ export default function SignUpDialog({ open, onClose }: SignUpDialogProps) {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const { onLoginSuccess } = useAuth();
+  const navigate = useNavigate();
 
-  const busy = status === "submitting" || status === "success";
+  const busy = status === "submitting" || status === "verifying";
 
   const update = (field: keyof typeof emptyForm) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [field]: e.target.value }));
@@ -85,8 +90,7 @@ export default function SignUpDialog({ open, onClose }: SignUpDialogProps) {
         country: form.country || undefined,
         avatarKey: avatarKey ?? undefined,
       });
-      setStatus("success");
-      setMessage("Account created. You can now log in.");
+      setStatus("verifying");
     } catch (error) {
       setStatus("error");
       let detail: string;
@@ -109,6 +113,18 @@ export default function SignUpDialog({ open, onClose }: SignUpDialogProps) {
       title="Create your account"
       subtitle={`Join ${APP_NAME} and start playing`}
     >
+        {status === "verifying" ? (
+          <VerifyEmailStep
+            username={form.username}
+            formId="signup-verify-form"
+            onVerified={(result) => {
+              onLoginSuccess(result);
+              handleClose();
+              navigate("/dashboard");
+            }}
+            onCancel={handleClose}
+          />
+        ) : (
         <form id={DIALOG_FORM_ID} onSubmit={handleSubmit}>
           <Stack direction="column" sx={{ gap: "16px", mt: 1 }}>
             <TextField
@@ -247,50 +263,38 @@ export default function SignUpDialog({ open, onClose }: SignUpDialogProps) {
 
             <AvatarPicker username={form.username} value={avatarKey} onChange={setAvatarKey} disabled={busy} />
 
-            {message && (
-              <Alert severity={status === "success" ? "success" : "error"}>
-                {message}
-              </Alert>
-            )}
+            {message && <Alert severity="error">{message}</Alert>}
 
             {/* Centred rather than right-aligned, matching the crest, title and
                 subtitle above and the single centred action in LoginDialog. The
                 two auth dialogs should close the same way.
 
-                ONE minWidth FOR BOTH, for two reasons at once. Each label
-                changes with state, and measured at this size the swings are
-                "Sign Up" 99px -> "Creating…" 120px and "Cancel" 91px ->
-                "Close" 78px, so unpinned both plaques would resize mid-submit.
-                Pinning them to a shared width also makes the pair symmetric,
-                which a centred pair wants and a right-aligned one does not. */}
+                ONE minWidth FOR BOTH: the label swaps to "Creating…" on submit,
+                and measured at this size that's 120px against 99px for "Sign
+                Up" — pinning past the longer label keeps the plaque still. */}
             <Stack direction="row" sx={{ gap: "10px", justifyContent: "center", mt: 0.5 }}>
-              {/* On success this is the ONLY button left, and the flow has
-                  finished rather than been abandoned — so it stops being a
-                  dismissal and becomes the terminal action, and takes the
-                  primary. Anywhere else, dismissal is never primary. */}
               <GameButton
-                variant={status === "success" ? "primary" : "secondary"}
+                variant="secondary"
                 onClick={handleClose}
                 disabled={status === "submitting"}
                 sx={{ minWidth: 130 }}
               >
-                {status === "success" ? "Close" : "Cancel"}
+                Cancel
               </GameButton>
-              {status !== "success" && (
-                <GameButton
-                  id="signup-submit"
-                  variant="primary"
-                  type="submit"
-                  form={DIALOG_FORM_ID}
-                  disabled={status === "submitting"}
-                  sx={{ minWidth: 130 }}
-                >
-                  {status === "submitting" ? "Creating…" : "Sign Up"}
-                </GameButton>
-              )}
+              <GameButton
+                id="signup-submit"
+                variant="primary"
+                type="submit"
+                form={DIALOG_FORM_ID}
+                disabled={status === "submitting"}
+                sx={{ minWidth: 130 }}
+              >
+                {status === "submitting" ? "Creating…" : "Sign Up"}
+              </GameButton>
             </Stack>
           </Stack>
         </form>
+        )}
     </GameDialog>
   );
 }
