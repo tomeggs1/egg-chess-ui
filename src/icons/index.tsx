@@ -4,6 +4,7 @@ import { ICON_ART, type IconArt } from "./paths.generated";
 import { GradientIcon } from "./GradientIcon";
 
 // --- Material fallbacks ------------------------------------------------------
+import AdminPanelSettingsRounded from "@mui/icons-material/AdminPanelSettingsRounded";
 import AutoAwesomeRounded from "@mui/icons-material/AutoAwesomeRounded";
 import BlockRounded from "@mui/icons-material/BlockRounded";
 import BoltRounded from "@mui/icons-material/BoltRounded";
@@ -14,6 +15,7 @@ import EmailRounded from "@mui/icons-material/EmailRounded";
 import EmojiEventsRounded from "@mui/icons-material/EmojiEventsRounded";
 import ExploreRounded from "@mui/icons-material/ExploreRounded";
 import ExtensionRounded from "@mui/icons-material/ExtensionRounded";
+import FavoriteRounded from "@mui/icons-material/FavoriteRounded";
 import FlagRounded from "@mui/icons-material/FlagRounded";
 import GridOnRounded from "@mui/icons-material/GridOnRounded";
 import GroupRounded from "@mui/icons-material/GroupRounded";
@@ -30,6 +32,7 @@ import PersonAddRounded from "@mui/icons-material/PersonAddRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import PersonSearchRounded from "@mui/icons-material/PersonSearchRounded";
 import PlayArrowRounded from "@mui/icons-material/PlayArrowRounded";
+import RateReviewRounded from "@mui/icons-material/RateReviewRounded";
 import RemoveCircleOutlineRounded from "@mui/icons-material/RemoveCircleOutlineRounded";
 import RepeatRounded from "@mui/icons-material/RepeatRounded";
 import RestartAltRounded from "@mui/icons-material/RestartAltRounded";
@@ -101,6 +104,9 @@ export const FALLBACK = {
   "board-settings": GridOnRounded, //         empty-chessboard
   logout: Logout, //                        exit-door
   help: HelpOutlineRounded, //              help
+  feedback: RateReviewRounded, //           scroll-quill
+  admin: AdminPanelSettingsRounded, //      crowned-shield
+  "hp-chess": FavoriteRounded, //            heart
 
   // Controls
   notifications: Notifications, //          ringing-bell

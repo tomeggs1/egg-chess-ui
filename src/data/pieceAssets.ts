@@ -27,6 +27,14 @@ function base(dir: string, color: PieceColor, type: PieceType): string {
   return `../assets/images/pieces/${dir}/${color}-${type}`;
 }
 
+/**
+ * Board-rendered piece sizes, smallest to largest. "lg" has no dedicated
+ * asset — it's the theme's own original art, already close enough to the
+ * biggest on-screen size (see scripts/downscale-piece-tiers.py) that a
+ * separate tier would add nothing.
+ */
+export type PieceRenderTier = "sm" | "md" | "lg";
+
 const DEFAULT_THEME = PieceThemes.find((t) => t.id === DEFAULT_THEME_ID) ?? PieceThemes[0];
 
 // The flat "Mono" set doubles as the UI icon set (legible at small sizes in
@@ -43,12 +51,25 @@ export function uiPieceSrc(color: PieceColor, type: PieceType): string {
 }
 
 /**
- * URL for a piece image. Falls back to the default theme's equivalent image if
- * the requested theme is missing that asset, so the board never renders a
- * broken <img>.
+ * URL for a piece image, at the given render tier if that tier has a
+ * pre-scaled asset (falls back to the theme's original art otherwise — every
+ * theme has that, so this never 404s within a valid theme). Falls back to the
+ * default theme's equivalent image if the requested theme is missing the
+ * asset entirely, so the board never renders a broken <img>.
+ *
+ * `tier` is optional and defaults to the original art, so callers that don't
+ * care about resolution tiering (PromotionPicker, PieceThemePicker previews)
+ * are unaffected.
  */
-export function pieceSrc(theme: PieceTheme, color: PieceColor, type: PieceType): string {
-  return byBase[base(theme.dir, color, type)] ?? byBase[base(DEFAULT_THEME.dir, color, type)];
+export function pieceSrc(
+  theme: PieceTheme,
+  color: PieceColor,
+  type: PieceType,
+  tier?: PieceRenderTier,
+): string {
+  const b = base(theme.dir, color, type);
+  const tiered = tier && tier !== "lg" ? byBase[`${b}-${tier}`] : undefined;
+  return tiered ?? byBase[b] ?? byBase[base(DEFAULT_THEME.dir, color, type)];
 }
 
 /** True only when a theme ships all 12 required images (any supported format). */

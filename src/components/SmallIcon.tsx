@@ -1,3 +1,4 @@
+import ElixirSmall from "../assets/images/small-icons/elixir-small.webp";
 import FriendsSmall from "../assets/images/small-icons/friends-small.webp";
 import GemSmall from "../assets/images/small-icons/gem-small.webp";
 import LearnSmall from "../assets/images/small-icons/learn-small.webp";
@@ -20,12 +21,14 @@ import SettingsSmall from "../assets/images/small-icons/settings-small.webp";
  * Every source is squared and centred to a common canvas, so one size renders
  * them all consistently without per-icon nudging.
  *
- * Mostly nav crests, plus `gem` — the Gems currency mark. It lives here rather
- * than in `src/icons` for exactly the same reason as the crests: it is finished
- * art whose blue IS its meaning (the reserved currency hue), so tinting it would
- * destroy the thing it communicates.
+ * Mostly nav crests, plus `gem` and `elixir` — the Gems currency mark and the
+ * elixir resource mark. They live here rather than in `src/icons` for exactly
+ * the same reason as the crests: finished art whose color IS its meaning (the
+ * reserved currency/resource hue), so tinting it would destroy the thing it
+ * communicates.
  */
 const ART = {
+  elixir: ElixirSmall,
   friends: FriendsSmall,
   gem: GemSmall,
   learn: LearnSmall,

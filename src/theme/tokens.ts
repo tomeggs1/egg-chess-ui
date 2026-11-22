@@ -438,17 +438,41 @@ export const BUTTON = {
 // sheet's hover row reads as a different button rather than this one lit, so it
 // is detected for row alignment and then discarded.
 // ============================================================================
-const BUTTON_SLICE = (variant: string, state: string, part: string) =>
-  new URL(`../assets/images/buttons/button-${variant}-${state}-${part}.webp`, import.meta.url).href;
+/**
+ * `tier` picks one of the pre-scaled variants `scripts/downscale-button-tiers.py`
+ * derives from the 79px source slices — one per GameButton size, already close
+ * to its rendered pixel size rather than one asset scaled at runtime by
+ * whichever browser's (Safari's, notably worse) CSS background-size resampler.
+ */
+const BUTTON_SLICE = (variant: string, state: string, part: string, tier: ButtonSizeTier) =>
+  new URL(`../assets/images/buttons/button-${variant}-${state}-${part}-${tier}.webp`, import.meta.url).href;
 
 export type ButtonArtState = "default" | "pressed" | "disabled";
+export type ButtonSizeTier = "small" | "medium" | "large";
 
-const buttonArt = (variant: string, state: ButtonArtState) => ({
-  left: BUTTON_SLICE(variant, state, "left"),
-  right: BUTTON_SLICE(variant, state, "right"),
-  midLeft: BUTTON_SLICE(variant, state, "mid-left"),
-  midRight: BUTTON_SLICE(variant, state, "mid-right"),
+const buttonArt = (variant: string, state: ButtonArtState, tier: ButtonSizeTier) => ({
+  left: BUTTON_SLICE(variant, state, "left", tier),
+  right: BUTTON_SLICE(variant, state, "right", tier),
+  midLeft: BUTTON_SLICE(variant, state, "mid-left", tier),
+  midRight: BUTTON_SLICE(variant, state, "mid-right", tier),
 });
+
+const BUTTON_SIZE_TIERS: ButtonSizeTier[] = ["small", "medium", "large"];
+const BUTTON_STATES: ButtonArtState[] = ["default", "pressed", "disabled"];
+const BUTTON_VARIANTS = ["primary", "secondary"] as const;
+
+/** `art[tier][variant][state]` — one pre-scaled slice set per size tier. */
+const buttonArtByTier = Object.fromEntries(
+  BUTTON_SIZE_TIERS.map((tier) => [
+    tier,
+    Object.fromEntries(
+      BUTTON_VARIANTS.map((variant) => [
+        variant,
+        Object.fromEntries(BUTTON_STATES.map((state) => [state, buttonArt(variant, state, tier)])),
+      ]),
+    ),
+  ]),
+) as Record<ButtonSizeTier, Record<(typeof BUTTON_VARIANTS)[number], Record<ButtonArtState, ReturnType<typeof buttonArt>>>>;
 
 export const BUTTON_FRAME = {
   /** Source height of every slice. The rendered scale is height / this. */
@@ -571,18 +595,7 @@ export const BUTTON_FRAME = {
    * you move either one far.
    */
   capsRatio: 0.8,
-  art: {
-    primary: {
-      default: buttonArt("primary", "default"),
-      pressed: buttonArt("primary", "pressed"),
-      disabled: buttonArt("primary", "disabled"),
-    },
-    secondary: {
-      default: buttonArt("secondary", "default"),
-      pressed: buttonArt("secondary", "pressed"),
-      disabled: buttonArt("secondary", "disabled"),
-    },
-  },
+  art: buttonArtByTier,
 } as const;
 
 // ============================================================================

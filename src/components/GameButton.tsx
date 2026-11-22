@@ -107,9 +107,9 @@ function raiseInitials(node: ReactNode, ratio: number): ReactNode {
   );
 }
 
-/** CSS custom properties for one state's four slices. */
-function slices(variant: GameButtonVariant, state: "default" | "pressed" | "disabled") {
-  const a = BUTTON_FRAME.art[variant][state];
+/** CSS custom properties for one state's four slices, at this button's own size tier. */
+function slices(size: "small" | "medium" | "large", variant: GameButtonVariant, state: "default" | "pressed" | "disabled") {
+  const a = BUTTON_FRAME.art[size][variant][state];
   return {
     "--gb-l": `url(${a.left})`,
     "--gb-r": `url(${a.right})`,
@@ -191,7 +191,7 @@ export function GameButton({
             zIndex: -1,
             pointerEvents: "none",
             transition: "filter 0.15s ease",
-            ...slices(variant, "default"),
+            ...slices(size, variant, "default"),
             // Caps first so they paint ON TOP of the stretched filler; the
             // filler is sized to the span so it never reaches them anyway.
             background:
@@ -236,13 +236,13 @@ export function GameButton({
           // After :hover so a press while hovering wins.
           "&:active:not(.Mui-disabled) .GameButton-art": {
             filter: "none",
-            ...slices(variant, "pressed"),
+            ...slices(size, variant, "pressed"),
           },
           "&.Mui-disabled": {
             color: f.disabledText,
             textShadow: f.disabledShadow,
           },
-          "&.Mui-disabled .GameButton-art": slices(variant, "disabled"),
+          "&.Mui-disabled .GameButton-art": slices(size, variant, "disabled"),
           // Mute the icon with the label. The plaque and the text both go dead in
           // the disabled state, and raster art left at full strength then reads as
           // the one live thing on a dead button — very obvious with the saturated
