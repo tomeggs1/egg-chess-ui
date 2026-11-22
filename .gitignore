@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# TypeScript incremental build state — a build artifact, not source.
+# Tracking it made every build dirty the tree and broke a deploy on 2026-09-05.
+*.tsbuildinfo
