@@ -6,6 +6,7 @@ import { SmallIcon } from "../components/SmallIcon";
 import AppLogo from "../assets/images/HPChessLogo.png";
 import BoardScreenshot from "../assets/images/homepage-board-screenshot.webp";
 import {
+  ACCENT_AMBER,
   ACCENT_BRIGHT,
   ACCENT_COOL,
   ACCENT_DECOR,
@@ -102,8 +103,63 @@ export default function HomePage() {
   return (
     <>
       <Box sx={{ maxWidth: 1000, mx: "auto" }}>
+        {/* Shutdown notice.
+            The site is offline because the hosted database cost more to run than
+            a hobby project justifies. It sits ABOVE the hero rather than
+            replacing the page: anyone who might want it back needs to see what
+            they would be asking for, so the pitch and the screenshot stay. The
+            Play/Puzzles buttons below are left alone — they lead to a login that
+            explains itself, and greying them out would just be a dead end with
+            no reason given. */}
+        <GamePanel
+          inset={10}
+          surface={SURFACE_800}
+          sx={{
+            width: "100%",
+            mt: { xs: 2, md: 4 },
+            textAlign: "center",
+            // REQUIRED: GamePanel paints `surface` on a z-index:-1 layer, which
+            // lands behind <main>'s tiled stone unless this is a stacking
+            // context. Without it the panel shows the page texture instead.
+            isolation: "isolate",
+          }}
+        >
+          <Typography
+            sx={{
+              color: ACCENT_AMBER,
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+            }}
+          >
+            Servers offline
+          </Typography>
+          <Typography sx={{ color: TEXT_PRIMARY, fontSize: "1rem", fontWeight: 700, mt: 0.5 }}>
+            {APP_NAME} has been shut down to stop the cloud bill
+          </Typography>
+          <Typography sx={{ color: TEXT_SECONDARY, fontSize: "0.9rem", lineHeight: 1.65, mt: 1, mx: "auto", maxWidth: 560 }}>
+            Hosting it — the database above all — was costing more every month than a side
+            project can carry, so the servers are off for now. If you would like to play,
+            say so and I will look at bringing it back: {" "}
+            <Box
+              component="a"
+              href="mailto:support@hpchess.com"
+              sx={{
+                color: ACCENT_BRIGHT,
+                fontWeight: 700,
+                textDecoration: "none",
+                "&:hover": { textDecoration: "underline" },
+              }}
+            >
+              support@hpchess.com
+            </Box>
+            .
+          </Typography>
+        </GamePanel>
+
         {/* Hero */}
-        <Stack direction="column" sx={{ alignItems: "center", textAlign: "center", pt: { xs: 2, md: 5 }, pb: 5 }}>
+        <Stack direction="column" sx={{ alignItems: "center", textAlign: "center", pt: { xs: 3, md: 4 }, pb: 5 }}>
           <Box
             component="img"
             src={AppLogo}
